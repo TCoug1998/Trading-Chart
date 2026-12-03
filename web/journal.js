@@ -19,7 +19,7 @@
   function seed() {
     return {
       v: 1,
-      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, perInDca: false, sig: { CL2: "SPX", LQQ: "NDQ" }, monthly: { dca: null, lev: null, per: null } },
+      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, perInDca: false, levTarget: false, sig: { CL2: "SPX", LQQ: "NDQ" }, monthly: { dca: null, lev: null, per: null } },
       start: {
         date: "",
         dca: { paid: null, cash: 0 },
@@ -194,25 +194,29 @@
 
   function renderAlloc(R) {
     const lev = R.pots.lev, dca = R.pots.dca, per = R.pots.per, L = J.cfg.levShare, S = J.cfg.cl2Split, inc = !!J.cfg.perInDca;
+    const glob = !!J.cfg.levTarget;      // cible levier appliquée au total, ou seulement répartition CL2/LQQ dans la poche levier
     const dcaV = inc ? (dca.value == null || per.value == null ? null : dca.value + per.value) : dca.value;
+    const total = dcaV != null && lev.value != null ? dcaV + lev.value : null;
+    const base = glob ? total : lev.value;
     const lines = [
-      [inc ? "DCA (PE500 + PER + cash)" : "DCA (PE500 + cash)", dcaV, 100 - L],
-      ["CL2", R.pos.CL2.value, L * S / 100],
-      ["LQQ", R.pos.LQQ.value, L * (100 - S) / 100],
+      [inc ? "DCA (PE500 + PER + cash)" : "DCA (PE500 + cash)", dcaV, glob ? 100 - L : null],
+      ["CL2", R.pos.CL2.value, glob ? L * S / 100 : S],
+      ["LQQ", R.pos.LQQ.value, glob ? L * (100 - S) / 100 : 100 - S],
       ["Cash levier en attente", lev.cash, null],
     ];
-    const total = dcaV != null && lev.value != null ? dcaV + lev.value : null;
-    let h = `<div class="jt jt4"><span></span><span>Actuel</span><span>%</span><span>Cible</span>`;
+    let h = `<div class="jt jt4"><span></span><span>Actuel</span><span>% total</span><span>${glob ? "Cible" : "Cible levier"}</span>`;
     for (const [n, v, tg] of lines) {
       const p = total ? v / total * 100 : null;
-      const gap = total && tg != null ? v - total * tg / 100 : null;
+      const gap = base && tg != null ? v - base * tg / 100 : null;
       h += `<span>${esc(n)}</span><span>${eur(v)}</span><span>${p == null ? "–" : fmt(p, 1)}</span>` +
         `<span>${tg == null ? "–" : fmt(tg, 1) + " %"}${gap == null ? "" : `<small class="${cls(gap)}">${seur(gap)}</small>`}</span>`;
     }
     h += `<span><b>Total</b></span><span><b>${eur(total)}</b></span><span>${total ? "100" : "–"}</span><span></span>`;
     if (!inc) h += `<span>PER (hors cibles)</span><span>${eur(per.value)}</span><span>–</span><span>–</span>`;
     h += `</div>`;
-    h += `<p class="jnote">Écart = montant actuel moins la cible appliquée au total. Cible levier ${fmt(L, 1)} % du total, répartie ${fmt(S, 1)} % CL2 / ${fmt(100 - S, 1)} % LQQ. Cash levier : la part d’un ETF dont le signal est OUT.</p>`;
+    h += glob
+      ? `<p class="jnote">Écart = montant actuel moins la cible appliquée au total. Cible levier ${fmt(L, 1)} % du total, répartie ${fmt(S, 1)} % CL2 / ${fmt(100 - S, 1)} % LQQ.</p>`
+      : `<p class="jnote">Pas de cible sur le total pour l’instant (réglable). Cible levier = répartition de la poche levier (${eur(lev.value)}) : ${fmt(S, 1)} % CL2 / ${fmt(100 - S, 1)} % LQQ. Écart = montant actuel moins cette cible.</p>`;
     $("jAlloc").innerHTML = h;
     const pot = (k) => { const p = R.pots[k]; return `<div class="jkv"><span>${POT_NAME[k]}</span><span>Versé ${eur(p.paid)}</span><span>Valeur ${eur(p.value)}</span><span class="${cls(p.perf)}">${p.perf == null ? "–" : seur(p.perf) + (p.paid ? ` (${pct(p.perf / p.paid * 100)})` : "")}</span></div>`; };
     $("jPots").innerHTML = POTS.map(pot).join("");
@@ -329,7 +333,8 @@
     ["start.pos.500.pru", "PER : PRU au départ (€)"],
     ["start.per.paid", "PER : total versé au départ (€)"],
     ["start.per.cash", "PER : cash / fonds euro au départ (€)"],
-    ["cfg.levShare", "Cible levier, % du total"],
+    ["cfg.levTarget", "Appliquer une cible levier sur le total", "bool"],
+    ["cfg.levShare", "Cible levier, % du total (si appliquée)"],
     ["cfg.cl2Split", "Part CL2 dans le levier, %"],
     ["cfg.feePct", "Frais estimés, % par ordre"],
     ["cfg.monthly.dca", "Versement mensuel DCA (€)"],
