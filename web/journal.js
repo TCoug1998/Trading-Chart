@@ -11,6 +11,7 @@
   const POT_NAME = { dca: "DCA", lev: "Levier", per: "PER" };
   const LABEL = { 500: "PER 500" };
   const lab = (s) => LABEL[s] || s;
+  const PENCIL = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 8.5l3 3"/></svg>`;
   const FRAC = new Set(["500"]);              // PER : parts fractionnées
   const qdp = (s) => (FRAC.has(s) ? 4 : 0);
 
@@ -260,7 +261,7 @@
     let h = HE === "new" ? cycleEditor({ s: "CL2" }) : "";
     h += rows.map((r) => {
       if (r.hi != null && r.hi === HE) return cycleEditor(J.hist[r.hi]);
-      const btn = r.hi != null ? `<button class="jdel" data-hedit="${r.hi}" aria-label="Modifier ce cycle">✎</button>` : "";
+      const btn = r.hi != null ? `<button class="jdel" data-hedit="${r.hi}" aria-label="Modifier ce cycle">${PENCIL}</button>` : "";
       return `<li><div class="jmv"><span><b>${r.s}</b> IN ${fdate(r.in)} → ${r.out ? "OUT " + fdate(r.out) : "<em>en cours</em>"} <span class="${cls(r.pnl)}">${seur(r.pnl)} (${pct(r.pc)})</span>` +
         `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "saisi à la main" : r.src + " (modifiable via Mouvements)"}</div></span>${btn}</div></li>`;
     }).join("");
@@ -297,7 +298,7 @@
       const txt = e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
         : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`;
       return `<li><div class="jmv"><span>${fdate(e.d)} · ${txt}<div class="when" data-tm="${e.id}"></div></span>` +
-        `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">✎</button>` +
+        `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">${PENCIL}</button>` +
         `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></span></div></li>`;
     }).join("");
     for (const e of list) {

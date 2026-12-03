@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-12-03.2">
+<meta name="app-version" content="2026-12-03.3">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12161f" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -234,7 +234,9 @@ textarea {
 .jedit { padding: 4px 0; }
 .jdanger { color: var(--down) !important; }
 .jmv { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
-.jdel { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; width: 34px; height: 34px; flex: none; cursor: pointer; font-size: 18px; color: var(--muted); }
+.jdel { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; width: 36px; height: 36px; flex: none; cursor: pointer; font-size: 18px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.jdel[data-edit], .jdel[data-hedit] { color: var(--accent); }
+.jdel:active { transform: scale(.94); }
 #jSet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
 .jf { min-width: 0; }
 .jck { flex-direction: row; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
@@ -1013,6 +1015,6 @@ async function checkVersion() {
   checkVersion();
 })();
 </script>
-<script src="journal.js?v=2026-12-03.2"></script>
+<script src="journal.js?v=2026-12-03.3"></script>
 </body>
 </html>
