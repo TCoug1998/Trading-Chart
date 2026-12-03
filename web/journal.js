@@ -4,29 +4,46 @@
 "use strict";
 (function () {
   const KEY = "journal";
-  const SYMS = ["PE500", "CL2", "LQQ"];
+  const SYMS = ["PE500", "CL2", "LQQ", "500"];
   const LEV = ["CL2", "LQQ"];
-  const POT_OF = { PE500: "dca", CL2: "lev", LQQ: "lev" };
-  const POT_NAME = { dca: "DCA", lev: "Levier" };
+  const POTS = ["dca", "lev", "per"];
+  const POT_OF = { PE500: "dca", CL2: "lev", LQQ: "lev", 500: "per" };
+  const POT_NAME = { dca: "DCA", lev: "Levier", per: "PER" };
+  const LABEL = { 500: "PER 500" };
+  const lab = (s) => LABEL[s] || s;
+  const FRAC = new Set(["500"]);              // PER : parts fractionnées
+  const qdp = (s) => (FRAC.has(s) ? 4 : 0);
 
   /* Journal vide par défaut : aucune donnée personnelle dans ce fichier, qui est public sur GitHub.
      Le point de départ (positions, cash, historique) s'importe depuis une sauvegarde JSON gardée hors du dépôt. */
   function seed() {
     return {
       v: 1,
-      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, sig: { CL2: "SPX", LQQ: "NDQ" }, monthly: { dca: null, lev: null } },
+      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, perInDca: false, sig: { CL2: "SPX", LQQ: "NDQ" }, monthly: { dca: null, lev: null, per: null } },
       start: {
         date: "",
         dca: { paid: null, cash: 0 },
         lev: { paid: null, cash: 0 },
-        pos: { PE500: { qty: null, pru: null }, CL2: { qty: 0, pru: 0 }, LQQ: { qty: 0, pru: 0 } },
+        per: { paid: null, cash: 0 },
+        pos: { PE500: { qty: null, pru: null }, CL2: { qty: 0, pru: 0 }, LQQ: { qty: 0, pru: 0 }, 500: { qty: null, pru: null } },
       },
       entries: [],
       hist: [],
     };
   }
+  /* Complète un journal ancien ou importé avec les champs ajoutés depuis (PER). */
+  function normalize(d) {
+    const b = seed();
+    d.cfg = { ...b.cfg, ...d.cfg, sig: { ...b.cfg.sig, ...(d.cfg || {}).sig }, monthly: { ...b.cfg.monthly, ...(d.cfg || {}).monthly } };
+    d.start = d.start || b.start;
+    for (const k of POTS) d.start[k] = d.start[k] || b.start[k];
+    d.start.pos = { ...b.start.pos, ...d.start.pos };
+    d.entries = d.entries || []; d.hist = d.hist || [];
+    return d;
+  }
   let J = store.get(KEY, null);
-  if (!J || J.v !== 1) { J = seed(); store.set(KEY, J); }
+  if (!J || J.v !== 1) J = seed();
+  J = normalize(J); store.set(KEY, J);
   const save = () => store.set(KEY, J);
 
   /* ---------- Helpers ---------- */
@@ -53,7 +70,8 @@
   /* ---------- Engine ---------- */
   function compute() {
     const st = J.start;
-    const pots = { dca: { paid: st.dca.paid, cash: st.dca.cash || 0 }, lev: { paid: st.lev.paid, cash: st.lev.cash || 0 } };
+    const pots = {};
+    for (const k of POTS) pots[k] = { paid: st[k].paid, cash: st[k].cash || 0 };
     const pos = {}, cycles = [], errors = [];
     for (const s of SYMS) {
       const o = st.pos[s] || {}, q = o.qty || 0;
@@ -94,8 +112,8 @@
       if (syms.some((s) => pos[s].value == null)) return null;
       return pots[k].cash + syms.reduce((a, s) => a + pos[s].value, 0);
     };
-    pots.dca.value = potVal("dca"); pots.lev.value = potVal("lev");
-    for (const k of ["dca", "lev"]) { const p = pots[k]; p.perf = p.value != null && p.paid != null ? p.value - p.paid : null; }
+    for (const k of POTS) pots[k].value = potVal(k);
+    for (const k of POTS) { const p = pots[k]; p.perf = p.value != null && p.paid != null ? p.value - p.paid : null; }
     return { pots, pos, cycles, errors, list };
   }
 
@@ -163,8 +181,11 @@
       const q = Math.floor(dc.cash / (pp * (1 + fee)));
       if (q > 0) out.push(["warn", `PE500 : ${q} parts à acheter ≈ ${eur(q * pp)}`, `Cash DCA disponible ${eur(dc.cash)}.`]);
     }
+    const r5 = R.pos["500"], pc = R.pots.per, p5 = lastPx("500");
+    if (!r5.known) out.push(["warn", "PER : point de départ à compléter", "Renseigne tes parts du fonds 500 et ton PRU dans Réglages."]);
+    else if (pc.cash >= 1 && p5) out.push(["", `PER : ${eur(pc.cash)} en attente d’investissement`, `Soit ≈ ${fmt(pc.cash / p5, 4)} parts au cours ${fmt(p5, 2)}. Saisis l’achat quand Linxea l’a exécuté.`]);
     const mo = today().slice(0, 7);
-    for (const k of ["dca", "lev"]) {
+    for (const k of POTS) {
       if (!J.entries.some((e) => e.t === "dep" && e.pot === k && e.d.slice(0, 7) === mo) && J.cfg.monthly[k])
         out.push(["", `Versement ${POT_NAME[k]} du mois non saisi`, `Montant habituel ${eur(J.cfg.monthly[k])}. Bouton Versement ci-dessous.`]);
     }
@@ -172,14 +193,15 @@
   }
 
   function renderAlloc(R) {
-    const lev = R.pots.lev, dca = R.pots.dca, L = J.cfg.levShare, S = J.cfg.cl2Split;
+    const lev = R.pots.lev, dca = R.pots.dca, per = R.pots.per, L = J.cfg.levShare, S = J.cfg.cl2Split, inc = !!J.cfg.perInDca;
+    const dcaV = inc ? (dca.value == null || per.value == null ? null : dca.value + per.value) : dca.value;
     const lines = [
-      ["DCA (PE500 + cash)", dca.value, 100 - L],
+      [inc ? "DCA (PE500 + PER + cash)" : "DCA (PE500 + cash)", dcaV, 100 - L],
       ["CL2", R.pos.CL2.value, L * S / 100],
       ["LQQ", R.pos.LQQ.value, L * (100 - S) / 100],
       ["Cash levier en attente", lev.cash, null],
     ];
-    const total = dca.value != null && lev.value != null ? dca.value + lev.value : null;
+    const total = dcaV != null && lev.value != null ? dcaV + lev.value : null;
     let h = `<div class="jt jt4"><span></span><span>Actuel</span><span>%</span><span>Cible</span>`;
     for (const [n, v, tg] of lines) {
       const p = total ? v / total * 100 : null;
@@ -187,21 +209,23 @@
       h += `<span>${esc(n)}</span><span>${eur(v)}</span><span>${p == null ? "–" : fmt(p, 1)}</span>` +
         `<span>${tg == null ? "–" : fmt(tg, 1) + " %"}${gap == null ? "" : `<small class="${cls(gap)}">${seur(gap)}</small>`}</span>`;
     }
-    h += `<span><b>Total</b></span><span><b>${eur(total)}</b></span><span>${total ? "100" : "–"}</span><span></span></div>`;
+    h += `<span><b>Total</b></span><span><b>${eur(total)}</b></span><span>${total ? "100" : "–"}</span><span></span>`;
+    if (!inc) h += `<span>PER (hors cibles)</span><span>${eur(per.value)}</span><span>–</span><span>–</span>`;
+    h += `</div>`;
     h += `<p class="jnote">Écart = montant actuel moins la cible appliquée au total. Cible levier ${fmt(L, 1)} % du total, répartie ${fmt(S, 1)} % CL2 / ${fmt(100 - S, 1)} % LQQ. Cash levier : la part d’un ETF dont le signal est OUT.</p>`;
     $("jAlloc").innerHTML = h;
     const pot = (k) => { const p = R.pots[k]; return `<div class="jkv"><span>${POT_NAME[k]}</span><span>Versé ${eur(p.paid)}</span><span>Valeur ${eur(p.value)}</span><span class="${cls(p.perf)}">${p.perf == null ? "–" : seur(p.perf) + (p.paid ? ` (${pct(p.perf / p.paid * 100)})` : "")}</span></div>`; };
-    $("jPots").innerHTML = pot("dca") + pot("lev");
+    $("jPots").innerHTML = POTS.map(pot).join("");
   }
 
   function renderPos(R) {
     let h = `<div class="jt jt5"><span></span><span>Parts</span><span>PRU</span><span>Cours</span><span>P&L latent</span>`;
     for (const s of SYMS) {
       const P = R.pos[s], d = dpOf(s);
-      h += `<span><b>${s}</b></span><span>${P.known ? fmt(P.qty, 0) : "?"}</span><span>${P.pru == null ? "–" : fmt(P.pru, 3)}</span>` +
-        `<span>${fmt(lastPx(s), d)}</span><span class="${cls(P.unreal)}">${P.unreal == null || !P.qty ? "–" : seur(P.unreal) + `<small>${pct(P.unreal / P.cost * 100)}</small>`}</span>`;
+      h += `<span><b>${lab(s)}</b></span><span>${P.known ? fmt(P.qty, qdp(s)) : "?"}</span><span>${P.pru == null ? "–" : fmt(P.pru, 3)}</span>` +
+        `<span>${fmt(lastPx(s), Math.min(d, 3))}</span><span class="${cls(P.unreal)}">${P.unreal == null || !P.qty ? "–" : seur(P.unreal) + `<small>${pct(P.unreal / P.cost * 100)}</small>`}</span>`;
     }
-    h += `</div><p class="jnote">PRU frais inclus. Réalisé depuis le départ : ${SYMS.map((s) => `${s} ${seur(R.pos[s].realized)}`).join(", ")}.</p>`;
+    h += `</div><p class="jnote">PRU frais inclus. Réalisé depuis le départ : ${SYMS.map((s) => `${lab(s)} ${seur(R.pos[s].realized)}`).join(", ")}.</p>`;
     $("jPos").innerHTML = h;
   }
 
@@ -225,7 +249,7 @@
     if (!list.length) { $("jMoves").innerHTML = `<li class="when">Aucun mouvement.</li>`; return; }
     $("jMoves").innerHTML = list.map((e) => {
       const txt = e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
-        : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, 0)} ${esc(e.s)}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`;
+        : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`;
       return `<li><div class="jmv"><span>${fdate(e.d)} · ${txt}<div class="when" data-tm="${e.id}"></div></span>` +
         `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></div></li>`;
     }).join("");
@@ -245,8 +269,9 @@
     document.querySelectorAll("#jType [data-t]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === F.t));
     const dep = F.t === "dep";
     $("jSyms").innerHTML = dep
-      ? ["dca", "lev"].map((k) => `<button class="chip" data-pot="${k}" aria-pressed="${F.pot === k}">${POT_NAME[k]}</button>`).join("")
-      : SYMS.map((s) => `<button class="chip" data-s="${s}" aria-pressed="${F.s === s}">${s}</button>`).join("");
+      ? POTS.map((k) => `<button class="chip" data-pot="${k}" aria-pressed="${F.pot === k}">${POT_NAME[k]}</button>`).join("")
+      : SYMS.map((s) => `<button class="chip" data-s="${s}" aria-pressed="${F.s === s}">${esc(lab(s))}</button>`).join("");
+    $("jQty").setAttribute("inputmode", FRAC.has(F.s) && !dep ? "decimal" : "numeric");
     $("jTradeF").hidden = dep; $("jDepF").hidden = !dep;
     if (dep && !$("jAmt").value && J.cfg.monthly[F.pot]) $("jAmt").value = J.cfg.monthly[F.pot];
     if (!dep) fillPrice();
@@ -255,7 +280,7 @@
   async function fillPrice() {
     const d = $("jDate").value || today(), rows = await rowsOf(F.s), k = barAt(rows, d);
     if (k < 0) { $("jPxHint").textContent = "Pas de cours pour cette date, saisis le prix."; return; }
-    $("jPxHint").textContent = `Clôture ${F.s} du ${fdate(rows[k][0])} : ${fmt(rows[k][4], dpOf(F.s))}` + (rows[k][0] !== d ? " (séance précédente)" : "");
+    $("jPxHint").textContent = `Clôture ${lab(F.s)} du ${fdate(rows[k][0])} : ${fmt(rows[k][4], dpOf(F.s))}` + (rows[k][0] !== d ? " (séance précédente)" : "");
     if (!F.pxEdited) $("jPx").value = rows[k][4];
     formPreview();
   }
@@ -279,7 +304,7 @@
       J.cfg.monthly[F.pot] = a;
     } else {
       const q = num($("jQty").value), p = num($("jPx").value), f = num($("jFee").value) || 0;
-      if (!(q > 0) || !Number.isInteger(q)) { msg.textContent = "Nombre de parts manquant ou non entier."; return; }
+      if (!(q > 0) || (!FRAC.has(F.s) && !Number.isInteger(q))) { msg.textContent = "Nombre de parts manquant ou non entier."; return; }
       if (!(p > 0)) { msg.textContent = "Prix manquant."; return; }
       if (!(f >= 0)) { msg.textContent = "Frais invalides."; return; }
       if (F.t === "sell" && q > compute().pos[F.s].qty) { msg.textContent = `Tu ne détiens que ${compute().pos[F.s].qty} ${F.s}.`; return; }
@@ -300,21 +325,29 @@
     ["start.dca.cash", "DCA : cash au départ (€)"],
     ["start.lev.paid", "Levier : total versé au départ (€)"],
     ["start.lev.cash", "Levier : cash au départ (€)"],
+    ["start.pos.500.qty", "PER : parts du fonds 500 au départ"],
+    ["start.pos.500.pru", "PER : PRU au départ (€)"],
+    ["start.per.paid", "PER : total versé au départ (€)"],
+    ["start.per.cash", "PER : cash / fonds euro au départ (€)"],
     ["cfg.levShare", "Cible levier, % du total"],
     ["cfg.cl2Split", "Part CL2 dans le levier, %"],
     ["cfg.feePct", "Frais estimés, % par ordre"],
     ["cfg.monthly.dca", "Versement mensuel DCA (€)"],
     ["cfg.monthly.lev", "Versement mensuel levier (€)"],
+    ["cfg.monthly.per", "Versement mensuel PER (€)"],
+    ["cfg.perInDca", "Compter le PER dans la cible DCA", "bool"],
   ];
   const getP = (path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), J);
   const setP = (path, v) => { const ks = path.split("."), last = ks.pop(); ks.reduce((o, k) => (o[k] = o[k] || {}), J)[last] = v; };
   function renderSettings() {
     if (document.activeElement && document.activeElement.closest("#jSet")) return;
-    $("jSet").innerHTML = SET.map(([p, l, t]) => `<label class="jf"><span>${esc(l)}</span><input data-p="${p}" ${t === "date" ? 'type="date"' : 'inputmode="decimal"'} value="${esc(getP(p) ?? "")}"></label>`).join("");
+    $("jSet").innerHTML = SET.map(([p, l, t]) => t === "bool"
+      ? `<label class="jf jck"><input type="checkbox" data-p="${p}" ${getP(p) ? "checked" : ""}><span>${esc(l)}</span></label>`
+      : `<label class="jf"><span>${esc(l)}</span><input data-p="${p}" ${t === "date" ? 'type="date"' : 'inputmode="decimal"'} value="${esc(getP(p) ?? "")}"></label>`).join("");
   }
   $("jSet").addEventListener("change", (e) => {
     const i = e.target.closest("[data-p]"); if (!i) return;
-    const v = i.type === "date" ? i.value : num(i.value);
+    const v = i.type === "date" ? i.value : i.type === "checkbox" ? i.checked : num(i.value);
     if (Number.isNaN(v)) { i.value = getP(i.dataset.p) ?? ""; return; }
     setP(i.dataset.p, v); save(); render();
   });
@@ -332,7 +365,7 @@
       const d = JSON.parse(await f.text());
       if (d.v !== 1 || !Array.isArray(d.entries) || !d.start || !d.cfg) throw new Error("format");
       if (!confirm("Remplacer le journal de ce téléphone par celui du fichier ?")) return;
-      J = d; save(); render(); renderForm();
+      J = normalize(d); save(); render(); renderForm();
     } catch (err) { alert("Fichier non reconnu : ce n’est pas une sauvegarde du journal."); }
   });
   $("jWipe").addEventListener("click", () => {
