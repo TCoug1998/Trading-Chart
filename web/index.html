@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="app-version" content="2026-12-03.2">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12161f" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -240,6 +241,8 @@ textarea {
 .jck input { width: 20px; height: 20px; accent-color: var(--accent); }
 details.card, details.card * { box-sizing: border-box; }
 details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
+#updBanner { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 50; border: 0; border-radius: 12px; padding: 13px 14px; font: inherit; font-weight: 600; background: var(--accent); color: #111; box-shadow: 0 6px 20px rgba(0,0,0,.35); cursor: pointer; }
+#updBanner[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -393,6 +396,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
     </div>
   </section>
 
+  <button id="updBanner" hidden>Nouvelle version de l’app disponible : toucher pour mettre à jour</button>
   <nav class="tabs" aria-label="Navigation">
     <button data-go="liste" aria-label="Liste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h6M9 13h6M9 17h4"/></svg>Liste</button>
     <button data-go="graph" aria-label="Graphique"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 14l3-3 3 2 4-5"/></svg>Graphique</button>
@@ -964,6 +968,19 @@ document.addEventListener("touchmove", (e) => {                           // two
 }, { passive: false });
 window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });  // trackpad pinch / Ctrl+wheel
 
+/* ---------- New app version ---------- */
+const APP_V = document.querySelector('meta[name="app-version"]').content;
+async function checkVersion() {
+  try {
+    const t = await (await fetch("index.html?x=" + Date.now(), { cache: "no-store" })).text();
+    const m = t.match(/name="app-version" content="([^"]+)"/);
+    if (!m || m[1] === APP_V) return;
+    const b = $("updBanner");
+    b.hidden = false;
+    b.onclick = () => location.replace(location.pathname + "?v=" + encodeURIComponent(m[1]) + location.hash);
+  } catch (e) { /* offline: try again later */ }
+}
+
 /* ---------- Start ---------- */
 (async function start() {
   buildChart();
@@ -977,15 +994,25 @@ window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, 
   renderList();
   route();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  setInterval(async () => {          // refresh every 10 min while open
+  let lastRefresh = Date.now();
+  async function refreshAll() {
+    lastRefresh = Date.now();
+    checkVersion();
     await loadMeta(); if (!state.meta) return;
     state.data = {}; layout = getLayout();
     if (!state.editing) renderList();
     if (state.cur) openChart(state.cur, true);
-    if (location.hash === "#journal" && window.renderJournal) window.renderJournal();
-  }, 600000);
+    const typing = document.activeElement && document.activeElement.closest("#v-journal input");
+    if (location.hash === "#journal" && window.renderJournal && !typing) window.renderJournal();
+  }
+  setInterval(refreshAll, 600000);   // every 10 min while open
+  // Android keeps the app alive in the background: refresh as soon as it comes back to the screen.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lastRefresh > 60000) refreshAll();
+  });
+  checkVersion();
 })();
 </script>
-<script src="journal.js"></script>
+<script src="journal.js?v=2026-12-03.2"></script>
 </body>
 </html>
