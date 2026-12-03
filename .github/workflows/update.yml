@@ -3,6 +3,7 @@ name: Mise à jour des données
 on:
   schedule:
     - cron: "17 * * * 1-5"      # every hour on weekdays (UTC)
+    - cron: "47 * * * 1-5"      # second slot: GitHub skips scheduled runs under load, two per hour keeps the gap short
     - cron: "17 */6 * * 0,6"    # every 6 hours at weekends (crypto)
   workflow_dispatch:
     inputs:
