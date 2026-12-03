@@ -218,17 +218,20 @@ textarea {
 .jprev { font-size: 13.5px; min-height: 19px; }
 .jmsg { color: var(--accent); font-size: 13.5px; font-weight: 600; min-height: 19px; }
 .jt { display: grid; gap: 6px 8px; font-size: 13.5px; align-items: baseline; margin: 8px 0; }
-.jt4 { grid-template-columns: minmax(0, 1.5fr) auto auto auto; }
+.jt4 { grid-template-columns: minmax(0, 1fr) auto auto auto; }
 .jt5 { grid-template-columns: auto 1fr 1fr 1fr auto; }
 .jchips .chip { font-size: 14px; }
 .jt > span:nth-child(-n+5) { color: var(--muted); font-size: 12px; }
 .jt4 > span:nth-child(5) { color: inherit; font-size: inherit; }
-.jt > span:not(:first-child) { text-align: right; white-space: nowrap; }
-.jt4 > span:nth-child(4n+1), .jt5 > span:nth-child(5n+1) { text-align: left; }
+.jt4 > span:not(:nth-child(4n+1)), .jt5 > span:not(:nth-child(5n+1)) { text-align: right; white-space: nowrap; }
+.jt4 > span:nth-child(4n+1), .jt5 > span:nth-child(5n+1) { text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .jt small { display: block; font-size: 11.5px; }
 .jkv { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13.5px; padding: 7px 0; border-top: 1px solid var(--line); }
 .jkv span:nth-child(1) { font-weight: 600; } .jkv span:nth-child(2) { order: 3; color: var(--muted); }
 .jkv span:nth-child(3) { order: 4; color: var(--muted); text-align: right; } .jkv span:nth-child(4) { order: 2; text-align: right; font-weight: 600; }
+.jbtns { display: flex; gap: 6px; flex: none; }
+.jedit { padding: 4px 0; }
+.jdanger { color: var(--down) !important; }
 .jmv { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
 .jdel { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; width: 34px; height: 34px; flex: none; cursor: pointer; font-size: 18px; color: var(--muted); }
 #jSet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
@@ -340,7 +343,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
         <ul class="health" id="jTodo"></ul>
       </div>
       <div class="card">
-        <h2>Saisir un mouvement</h2>
+        <h2 id="jFormTitle">Saisir un mouvement</h2>
         <div class="jform">
           <div class="seg" id="jType"><button data-t="buy" aria-pressed="true">Achat</button><button data-t="sell">Vente</button><button data-t="dep">Versement</button></div>
           <div class="jchips" id="jSyms"></div>
@@ -356,6 +359,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
           <div id="jDepF" hidden><label class="jf"><span>Montant versé (€)</span><input id="jAmt" inputmode="decimal"></label></div>
           <p class="jprev" id="jPrev"></p>
           <button class="primary" id="jAdd">Enregistrer</button>
+          <button class="secondary" id="jCancel" hidden>Annuler la modification</button>
           <p class="jmsg" id="jMsg" role="status"></p>
         </div>
       </div>
@@ -371,6 +375,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
       <div class="card">
         <h2>Cycles IN → OUT</h2>
         <ul class="hist" id="jCycles"></ul>
+        <button class="secondary" id="jAddCycle">Ajouter un cycle passé</button>
       </div>
       <div class="card">
         <h2>Mouvements</h2>

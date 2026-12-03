@@ -233,20 +233,62 @@
     $("jPos").innerHTML = h;
   }
 
+  let HE = null;   // cycle historique en cours d'édition : index dans J.hist, "new" ou null
+  function cycleEditor(c) {
+    const v = (x) => esc(x ?? "");
+    return `<li><div class="jform jedit" id="jHE">
+      <div class="jchips">${LEV.map((x) => `<button class="chip" data-hs="${x}" aria-pressed="${c.s === x}">${x}</button>`).join("")}</div>
+      <div class="jrow"><label class="jf"><span>IN le</span><input type="date" id="hIn" value="${v(c.in)}"></label>
+      <label class="jf"><span>OUT le</span><input type="date" id="hOut" value="${v(c.out)}"></label></div>
+      <div class="jrow"><label class="jf"><span>Versé dans la cagnotte (€)</span><input id="hPaid" inputmode="decimal" value="${v(c.paid)}"></label>
+      <label class="jf"><span>Sortie (€)</span><input id="hOutv" inputmode="decimal" value="${v(c.outv)}"></label></div>
+      <label class="jf"><span>Frais de sortie (€, facultatif)</span><input id="hFees" inputmode="decimal" value="${v(c.fees)}"></label>
+      <p class="jmsg" id="hMsg"></p>
+      <button class="primary" data-hact="save">Enregistrer le cycle</button>
+      <div class="jrow"><button class="secondary" data-hact="cancel">Annuler</button>${HE === "new" ? "" : `<button class="secondary jdanger" data-hact="del">Supprimer</button>`}</div>
+    </div></li>`;
+  }
   function renderCycles(R) {
     const rows = [];
-    for (const c of J.hist) rows.push({ s: c.s, in: c.in, out: c.out, a: c.paid, b: c.outv, pnl: c.outv - c.paid, pc: (c.outv / c.paid - 1) * 100, src: "notes" });
+    J.hist.forEach((c, i) => rows.push({ hi: i, s: c.s, in: c.in, out: c.out, a: c.paid, b: c.outv, pnl: c.outv - c.paid, pc: (c.outv / c.paid - 1) * 100, fees: c.fees, src: "notes" }));
     for (const c of R.cycles) rows.push({ s: c.s, in: c.in, out: c.out, a: c.invested, b: c.proceeds, pnl: c.pnl, pc: c.pnl / c.invested * 100, fees: c.fees, src: "journal" });
     for (const s of LEV) {
       const P = R.pos[s];
       if (P.open && P.qty) rows.push({ s, in: P.open.in, out: null, a: P.open.invested - P.open.proceeds, b: P.value, pnl: P.value - (P.open.invested - P.open.proceeds), pc: (P.value / (P.open.invested - P.open.proceeds) - 1) * 100, fees: P.open.fees, src: "en cours" });
     }
     rows.sort((x, y) => (x.in < y.in ? 1 : -1));
-    $("jCycles").innerHTML = rows.length ? rows.map((r) =>
-      `<li><div><b>${r.s}</b> IN ${fdate(r.in)} → ${r.out ? "OUT " + fdate(r.out) : "<em>en cours</em>"} <span class="${cls(r.pnl)}">${seur(r.pnl)} (${pct(r.pc)})</span></div>` +
-      `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "repris des notes" : r.src}</div></li>`).join("")
-      : `<li class="when">Aucun cycle pour l’instant.</li>`;
+    let h = HE === "new" ? cycleEditor({ s: "CL2" }) : "";
+    h += rows.map((r) => {
+      if (r.hi != null && r.hi === HE) return cycleEditor(J.hist[r.hi]);
+      const btn = r.hi != null ? `<button class="jdel" data-hedit="${r.hi}" aria-label="Modifier ce cycle">✎</button>` : "";
+      return `<li><div class="jmv"><span><b>${r.s}</b> IN ${fdate(r.in)} → ${r.out ? "OUT " + fdate(r.out) : "<em>en cours</em>"} <span class="${cls(r.pnl)}">${seur(r.pnl)} (${pct(r.pc)})</span>` +
+        `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "saisi à la main" : r.src + " (modifiable via Mouvements)"}</div></span>${btn}</div></li>`;
+    }).join("");
+    $("jCycles").innerHTML = h || `<li class="when">Aucun cycle pour l’instant.</li>`;
   }
+  $("jCycles").addEventListener("click", (e) => {
+    const ed = e.target.closest("[data-hedit]");
+    if (ed) { HE = Number(ed.dataset.hedit); render(); return; }
+    const hs = e.target.closest("[data-hs]");
+    if (hs) { document.querySelectorAll("#jHE [data-hs]").forEach((b) => b.setAttribute("aria-pressed", b === hs)); return; }
+    const act = e.target.closest("[data-hact]"); if (!act) return;
+    const k = act.dataset.hact;
+    if (k === "cancel") { HE = null; render(); return; }
+    if (k === "del") {
+      if (!confirm("Supprimer ce cycle ?")) return;
+      J.hist.splice(HE, 1); HE = null; save(); render(); return;
+    }
+    const sel = document.querySelector('#jHE [data-hs][aria-pressed="true"]');
+    const c = { s: sel ? sel.dataset.hs : "CL2", in: $("hIn").value, out: $("hOut").value, paid: num($("hPaid").value), outv: num($("hOutv").value) };
+    const fees = num($("hFees").value);
+    const err = !c.in || !c.out ? "Dates IN et OUT obligatoires." : c.out < c.in ? "La date OUT est avant la date IN."
+      : !(c.paid > 0) ? "Montant versé manquant." : !(c.outv >= 0) ? "Montant de sortie manquant." : Number.isNaN(fees) || fees < 0 ? "Frais invalides." : "";
+    if (err) { $("hMsg").textContent = err; return; }
+    if (fees) c.fees = fees;
+    if (HE === "new") J.hist.push(c); else J.hist[HE] = c;
+    HE = null; save(); render();
+  });
+  $("jAddCycle").addEventListener("click", () => { HE = "new"; render(); $("jCycles").scrollIntoView({ block: "start", behavior: "smooth" }); });
 
   async function renderMoves(R) {
     const list = [...R.list].reverse();
@@ -255,7 +297,8 @@
       const txt = e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
         : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`;
       return `<li><div class="jmv"><span>${fdate(e.d)} · ${txt}<div class="when" data-tm="${e.id}"></div></span>` +
-        `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></div></li>`;
+        `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">✎</button>` +
+        `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></span></div></li>`;
     }).join("");
     for (const e of list) {
       const tm = await tradeTiming(e); if (!tm) continue;
@@ -268,7 +311,21 @@
   }
 
   /* ---------- Entry form ---------- */
-  const F = { t: "buy", s: "CL2", pot: "lev", pxEdited: false };
+  const F = { t: "buy", s: "CL2", pot: "lev", pxEdited: false, edit: null };
+  function startEdit(id) {
+    const e = J.entries.find((x) => x.id === id); if (!e) return;
+    F.edit = id; F.t = e.t;
+    if (e.t === "dep") { F.pot = e.pot; $("jAmt").value = e.a; }
+    else { F.s = e.s; $("jQty").value = e.q; $("jPx").value = e.p; $("jFee").value = e.f || ""; F.pxEdited = true; }
+    $("jDate").value = e.d;
+    renderForm();
+    $("jType").closest(".card").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function endEdit() {
+    F.edit = null; F.pxEdited = false;
+    $("jQty").value = ""; $("jFee").value = ""; $("jAmt").value = ""; $("jDate").value = today();
+    renderForm();
+  }
   function renderForm() {
     document.querySelectorAll("#jType [data-t]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === F.t));
     const dep = F.t === "dep";
@@ -277,7 +334,10 @@
       : SYMS.map((s) => `<button class="chip" data-s="${s}" aria-pressed="${F.s === s}">${esc(lab(s))}</button>`).join("");
     $("jQty").setAttribute("inputmode", FRAC.has(F.s) && !dep ? "decimal" : "numeric");
     $("jTradeF").hidden = dep; $("jDepF").hidden = !dep;
-    if (dep && !$("jAmt").value && J.cfg.monthly[F.pot]) $("jAmt").value = J.cfg.monthly[F.pot];
+    $("jAdd").textContent = F.edit ? "Mettre à jour le mouvement" : "Enregistrer";
+    $("jCancel").hidden = !F.edit;
+    $("jFormTitle").textContent = F.edit ? "Modifier un mouvement" : "Saisir un mouvement";
+    if (dep && !F.edit && !$("jAmt").value && J.cfg.monthly[F.pot]) $("jAmt").value = J.cfg.monthly[F.pot];
     if (!dep) fillPrice();
     formPreview();
   }
@@ -293,31 +353,40 @@
     if (F.t === "dep") { const a = num($("jAmt").value); el.textContent = a ? `Cagnotte ${POT_NAME[F.pot]} +${eur(a)}` : ""; return; }
     const q = num($("jQty").value), p = num($("jPx").value), f = num($("jFee").value) || 0;
     if (!q || !p) { el.textContent = ""; return; }
-    const R = compute(), pot = POT_OF[F.s], tot = q * p + (F.t === "buy" ? f : -f);
+    const R = computeWithout(F.edit), pot = POT_OF[F.s], tot = q * p + (F.t === "buy" ? f : -f);
     const cashAfter = R.pots[pot].cash + (F.t === "buy" ? -tot : tot);
     el.innerHTML = `${F.t === "buy" ? "Coût" : "Produit net"} ${eur(tot)} · cash ${POT_NAME[pot]} après : <span class="${cashAfter < 0 ? "down" : ""}">${eur(cashAfter)}</span>` +
       (f ? ` · frais ${fmt(f / (q * p) * 100, 2)} %` : ` · frais estimés ${fmt(J.cfg.feePct, 2)} % ≈ ${eur(q * p * J.cfg.feePct / 100)}`);
   }
+  /* Calculs sans le mouvement en cours de modification. */
+  function computeWithout(id) {
+    if (!id) return compute();
+    const keep = J.entries; J.entries = keep.filter((x) => x.id !== id);
+    try { return compute(); } finally { J.entries = keep; }
+  }
   function addEntry() {
     const d = $("jDate").value || today(), msg = $("jMsg");
-    const id = J.entries.reduce((a, e) => Math.max(a, e.id), 0) + 1;
+    const id = F.edit || J.entries.reduce((a, e) => Math.max(a, e.id), 0) + 1;
+    let ne;
     if (F.t === "dep") {
       const a = num($("jAmt").value);
       if (!(a > 0)) { msg.textContent = "Montant manquant."; return; }
-      J.entries.push({ id, d, t: "dep", pot: F.pot, a: Math.round(a * 100) / 100 });
-      J.cfg.monthly[F.pot] = a;
+      ne = { id, d, t: "dep", pot: F.pot, a: Math.round(a * 100) / 100 };
+      if (!F.edit) J.cfg.monthly[F.pot] = a;
     } else {
       const q = num($("jQty").value), p = num($("jPx").value), f = num($("jFee").value) || 0;
       if (!(q > 0) || (!FRAC.has(F.s) && !Number.isInteger(q))) { msg.textContent = "Nombre de parts manquant ou non entier."; return; }
       if (!(p > 0)) { msg.textContent = "Prix manquant."; return; }
       if (!(f >= 0)) { msg.textContent = "Frais invalides."; return; }
-      if (F.t === "sell" && q > compute().pos[F.s].qty) { msg.textContent = `Tu ne détiens que ${compute().pos[F.s].qty} ${F.s}.`; return; }
-      J.entries.push({ id, d, t: F.t, s: F.s, q, p, f: Math.round(f * 100) / 100 });
+      const held = computeWithout(F.edit).pos[F.s].qty;
+      if (F.t === "sell" && q > held + 1e-9) { msg.textContent = `Tu ne détiens que ${fmt(held, qdp(F.s))} ${lab(F.s)}.`; return; }
+      ne = { id, d, t: F.t, s: F.s, q, p, f: Math.round(f * 100) / 100 };
     }
+    const wasEdit = !!F.edit;
+    J.entries = J.entries.filter((x) => x.id !== id); J.entries.push(ne);
     save();
-    $("jQty").value = ""; $("jFee").value = ""; $("jAmt").value = ""; F.pxEdited = false;
-    msg.textContent = "Enregistré."; setTimeout(() => (msg.textContent = ""), 2000);
-    render(); renderForm();
+    msg.textContent = wasEdit ? "Mouvement modifié." : "Enregistré."; setTimeout(() => (msg.textContent = ""), 2000);
+    endEdit(); render();
   }
 
   /* ---------- Settings, backup, deletion ---------- */
@@ -390,10 +459,14 @@
   $("jPx").addEventListener("input", () => { F.pxEdited = true; formPreview(); });
   for (const id of ["jQty", "jFee", "jAmt"]) $(id).addEventListener("input", formPreview);
   $("jAdd").addEventListener("click", addEntry);
+  $("jCancel").addEventListener("click", endEdit);
   $("jMoves").addEventListener("click", (e) => {
+    const ed = e.target.closest("[data-edit]");
+    if (ed) { startEdit(Number(ed.dataset.edit)); return; }
     const b = e.target.closest("[data-del]"); if (!b) return;
     if (!confirm("Supprimer ce mouvement ?")) return;
-    J.entries = J.entries.filter((x) => x.id !== Number(b.dataset.del)); save(); render();
+    const did = Number(b.dataset.del);
+    J.entries = J.entries.filter((x) => x.id !== did); if (F.edit === did) endEdit(); save(); render();
   });
 
   let ready = false;
