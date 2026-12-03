@@ -1,0 +1,368 @@
+/* Trading Chart : journal des achats, ventes et versements.
+   Données personnelles : stockées uniquement dans ce navigateur (localStorage "tc.journal"),
+   jamais envoyées au serveur ni au dépôt GitHub. Sauvegarde par export JSON, suppression par "Effacer le journal". */
+"use strict";
+(function () {
+  const KEY = "journal";
+  const SYMS = ["PE500", "CL2", "LQQ"];
+  const LEV = ["CL2", "LQQ"];
+  const POT_OF = { PE500: "dca", CL2: "lev", LQQ: "lev" };
+  const POT_NAME = { dca: "DCA", lev: "Levier" };
+
+  /* Journal vide par défaut : aucune donnée personnelle dans ce fichier, qui est public sur GitHub.
+     Le point de départ (positions, cash, historique) s'importe depuis une sauvegarde JSON gardée hors du dépôt. */
+  function seed() {
+    return {
+      v: 1,
+      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, sig: { CL2: "SPX", LQQ: "NDQ" }, monthly: { dca: null, lev: null } },
+      start: {
+        date: "",
+        dca: { paid: null, cash: 0 },
+        lev: { paid: null, cash: 0 },
+        pos: { PE500: { qty: null, pru: null }, CL2: { qty: 0, pru: 0 }, LQQ: { qty: 0, pru: 0 } },
+      },
+      entries: [],
+      hist: [],
+    };
+  }
+  let J = store.get(KEY, null);
+  if (!J || J.v !== 1) { J = seed(); store.set(KEY, J); }
+  const save = () => store.set(KEY, J);
+
+  /* ---------- Helpers ---------- */
+  const num = (v) => { if (v == null) return null; const s = String(v).trim().replace(/\s/g, "").replace(",", "."); if (s === "") return null; const n = Number(s); return isFinite(n) ? n : NaN; };
+  const eur = (x) => (x == null || !isFinite(x) ? "–" : fmt(x, 2) + " €");
+  const seur = (x) => (x == null || !isFinite(x) ? "–" : sgn(x, 2) + " €");
+  const cls = (x) => (x > 0 ? "up" : x < 0 ? "down" : "");
+  const today = () => { const t = new Date(), p = (n) => String(n).padStart(2, "0"); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`; };
+  const symMeta = (id) => state.meta && state.meta.symbols[id];
+  const lastPx = (id) => { const s = symMeta(id); return s && !s.stale ? s.last : (s ? s.last : null); };
+  const dpOf = (id) => (symMeta(id) ? symMeta(id).dp : 3);
+  async function rowsOf(id) {
+    const s = symMeta(id); if (!s) return null;
+    try { return (await loadSymbol(s.file)).rows; } catch (e) { return null; }
+  }
+  /* Last bar on or before the date (weekend or holiday → previous session). */
+  function barAt(rows, iso) {
+    if (!rows) return -1;
+    let lo = 0, hi = rows.length - 1, k = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (rows[m][0] <= iso) { k = m; lo = m + 1; } else hi = m - 1; }
+    return k;
+  }
+
+  /* ---------- Engine ---------- */
+  function compute() {
+    const st = J.start;
+    const pots = { dca: { paid: st.dca.paid, cash: st.dca.cash || 0 }, lev: { paid: st.lev.paid, cash: st.lev.cash || 0 } };
+    const pos = {}, cycles = [], errors = [];
+    for (const s of SYMS) {
+      const o = st.pos[s] || {}, q = o.qty || 0;
+      pos[s] = { qty: q, cost: q * (o.pru || 0), realized: 0, fees: 0, known: o.qty != null && (q === 0 || o.pru != null), open: null };
+    }
+    const list = [...J.entries].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.id - b.id));
+    for (const e of list) {
+      if (e.t === "dep") {
+        const p = pots[e.pot];
+        p.paid = (p.paid || 0) + e.a; p.cash += e.a; continue;
+      }
+      const P = pos[e.s], pot = pots[POT_OF[e.s]];
+      if (e.t === "buy") {
+        const c = e.q * e.p + (e.f || 0);
+        if (P.qty === 0 && LEV.includes(e.s)) P.open = { s: e.s, in: e.d, invested: 0, fees: 0, proceeds: 0 };
+        P.qty += e.q; P.cost += c; P.fees += e.f || 0; pot.cash -= c;
+        if (P.open) { P.open.invested += c; P.open.fees += e.f || 0; }
+        if (pot.cash < -0.005) errors.push(`${fdate(e.d)} : achat ${e.s} supérieur au cash ${POT_NAME[POT_OF[e.s]]} disponible (${eur(pot.cash)}).`);
+      } else if (e.t === "sell") {
+        if (e.q > P.qty + 1e-9) { errors.push(`${fdate(e.d)} : vente de ${e.q} ${e.s} alors que tu n'en détiens que ${P.qty}. Mouvement ignoré.`); continue; }
+        const pru = P.qty ? P.cost / P.qty : 0, basis = pru * e.q, proceeds = e.q * e.p - (e.f || 0);
+        P.realized += proceeds - basis; P.cost -= basis; P.qty -= e.q; P.fees += e.f || 0; pot.cash += proceeds;
+        if (P.open) { P.open.proceeds += proceeds; P.open.fees += e.f || 0; }
+        if (P.qty < 1e-9) {
+          P.qty = 0; P.cost = 0;
+          if (P.open) { const c = P.open; cycles.push({ ...c, out: e.d, pnl: c.proceeds - c.invested, paid: pot.paid, outv: pot.cash }); P.open = null; }
+        }
+      }
+    }
+    for (const s of SYMS) {
+      const P = pos[s], px = lastPx(s);
+      P.pru = P.qty ? P.cost / P.qty : null;
+      P.value = P.known && px != null ? P.qty * px : null;
+      P.unreal = P.value != null ? P.value - P.cost : null;
+    }
+    const potVal = (k) => {
+      const syms = SYMS.filter((s) => POT_OF[s] === k);
+      if (syms.some((s) => pos[s].value == null)) return null;
+      return pots[k].cash + syms.reduce((a, s) => a + pos[s].value, 0);
+    };
+    pots.dca.value = potVal("dca"); pots.lev.value = potVal("lev");
+    for (const k of ["dca", "lev"]) { const p = pots[k]; p.perf = p.value != null && p.paid != null ? p.value - p.paid : null; }
+    return { pots, pos, cycles, errors, list };
+  }
+
+  /* ---------- Signals ---------- */
+  function signalOf(s) {
+    const sid = J.cfg.sig[s], m = symMeta(sid);
+    if (!m || !m.lastEvent) return { sid, inMkt: null, ev: null, stale: !m || m.stale };
+    return { sid, inMkt: m.lastEvent.type === "BUY", ev: m.lastEvent, stale: m.stale };
+  }
+  /* For a trade: last signal on or before the trade date, first ETF session after it (earliest possible
+     execution, the US signal is confirmed after the Paris close), delay in sessions and cost of the delay. */
+  async function tradeTiming(e) {
+    if (!LEV.includes(e.s) || (e.t !== "buy" && e.t !== "sell")) return null;
+    const sid = J.cfg.sig[e.s], sr = await rowsOf(sid), er = await rowsOf(e.s);
+    if (!sr || !er) return null;
+    let k = barAt(sr, e.d);
+    while (k >= 0 && !sr[k][6]) k--;
+    if (k < 0) return null;
+    const sigType = sr[k][6] > 0 ? "buy" : "sell", sigDate = sr[k][0];
+    if (sigType !== e.t) return { against: true, sigDate, sid, sigType };
+    let r = barAt(er, sigDate) + 1;
+    if (r <= 0 || r >= er.length) return { sigDate, sid, sigType };
+    const t = barAt(er, e.d);
+    const ref = er[r][4], delay = Math.max(0, t - r);
+    const cost = e.t === "buy" ? (e.p - ref) * e.q : (ref - e.p) * e.q;
+    return { sigDate, sid, sigType, refDate: er[r][0], ref, delay, cost };
+  }
+
+  /* ---------- Rendering ---------- */
+  function render() {
+    if (!state.meta) { $("jTodo").innerHTML = "<p>Données de cours indisponibles pour l’instant.</p>"; return; }
+    const R = compute();
+    renderTodo(R); renderAlloc(R); renderPos(R); renderCycles(R); renderMoves(R); renderSettings();
+    formPreview();
+  }
+
+  function renderTodo(R) {
+    const out = [], fee = (J.cfg.feePct || 0) / 100;
+    if (!J.entries.length && !J.hist.length && J.start.lev.paid == null)
+      out.push(["warn", "Journal vide", "Importe ton point de départ : Réglages et sauvegarde, puis Importer une sauvegarde."]);
+    for (const e of R.errors) out.push(["bad", "Incohérence dans le journal", e]);
+    const lev = R.pots.lev, levVal = lev.value;
+    for (const s of LEV) {
+      const P = R.pos[s], g = signalOf(s), px = lastPx(s), m = symMeta(s);
+      const sigTxt = g.ev ? `${g.sid} ${g.inMkt ? "▲ IN" : "▼ OUT"} depuis le ${fdate(g.ev.date)}${g.ev.provisional ? " (non confirmé)" : ""}` : `${g.sid} : pas de signal`;
+      if (g.inMkt == null) { out.push(["warn", `${s} : signal inconnu`, sigTxt]); continue; }
+      const split = s === "CL2" ? J.cfg.cl2Split : 100 - J.cfg.cl2Split;
+      const target = levVal != null ? levVal * split / 100 : null;
+      if (g.inMkt) {
+        const gap = target != null && P.value != null ? target - P.value : null;
+        const amt = gap != null ? Math.min(gap, Math.max(0, lev.cash)) : null;
+        const q = amt != null && px ? Math.floor(amt / (px * (1 + fee))) : 0;
+        if (P.qty === 0 && q > 0) out.push(["bad", `${s} : à acheter, ${q} parts ≈ ${eur(q * px)}`, `${sigTxt}. Cible ${split} % du levier = ${eur(target)}, cours ${fmt(px, dpOf(s))}.`]);
+        else if (q > 0) out.push(["warn", `${s} : renfort possible, ${q} parts ≈ ${eur(q * px)}`, `${sigTxt}. Détenu ${eur(P.value)} pour une cible de ${eur(target)} (${split} % du levier).`]);
+        else out.push(["ok", `${s} : investi, conforme au signal`, `${sigTxt}. ${P.qty} parts, ${eur(P.value)}.`]);
+      } else {
+        if (P.qty > 0) out.push(["bad", `${s} : à vendre, ${P.qty} parts ≈ ${eur(P.value)}`, `${sigTxt}. Position encore ouverte.`]);
+        else out.push(["ok", `${s} : hors marché, conforme au signal`, `${sigTxt}. ${eur(target)} en attente dans le cash levier.`]);
+      }
+      if (m && m.stale) out.push(["warn", `${s} : cours non actualisé`, "Les montants utilisent le dernier cours connu."]);
+    }
+    const d = R.pos.PE500, dc = R.pots.dca, pp = lastPx("PE500");
+    if (!d.known) out.push(["warn", "PE500 : point de départ à compléter", "Renseigne tes parts PE500 et ton PRU dans Réglages, plus bas. Sans eux, la poche DCA et l’allocation globale ne sont pas calculées."]);
+    else if (dc.cash > 0 && pp) {
+      const q = Math.floor(dc.cash / (pp * (1 + fee)));
+      if (q > 0) out.push(["warn", `PE500 : ${q} parts à acheter ≈ ${eur(q * pp)}`, `Cash DCA disponible ${eur(dc.cash)}.`]);
+    }
+    const mo = today().slice(0, 7);
+    for (const k of ["dca", "lev"]) {
+      if (!J.entries.some((e) => e.t === "dep" && e.pot === k && e.d.slice(0, 7) === mo) && J.cfg.monthly[k])
+        out.push(["", `Versement ${POT_NAME[k]} du mois non saisi`, `Montant habituel ${eur(J.cfg.monthly[k])}. Bouton Versement ci-dessous.`]);
+    }
+    $("jTodo").innerHTML = out.map(([c, t, d]) => `<li class="${c}"><span class="dot"></span><span>${esc(t)}</span><small>${esc(d)}</small></li>`).join("");
+  }
+
+  function renderAlloc(R) {
+    const lev = R.pots.lev, dca = R.pots.dca, L = J.cfg.levShare, S = J.cfg.cl2Split;
+    const lines = [
+      ["DCA (PE500 + cash)", dca.value, 100 - L],
+      ["CL2", R.pos.CL2.value, L * S / 100],
+      ["LQQ", R.pos.LQQ.value, L * (100 - S) / 100],
+      ["Cash levier en attente", lev.cash, null],
+    ];
+    const total = dca.value != null && lev.value != null ? dca.value + lev.value : null;
+    let h = `<div class="jt jt4"><span></span><span>Actuel</span><span>%</span><span>Cible</span>`;
+    for (const [n, v, tg] of lines) {
+      const p = total ? v / total * 100 : null;
+      const gap = total && tg != null ? v - total * tg / 100 : null;
+      h += `<span>${esc(n)}</span><span>${eur(v)}</span><span>${p == null ? "–" : fmt(p, 1)}</span>` +
+        `<span>${tg == null ? "–" : fmt(tg, 1) + " %"}${gap == null ? "" : `<small class="${cls(gap)}">${seur(gap)}</small>`}</span>`;
+    }
+    h += `<span><b>Total</b></span><span><b>${eur(total)}</b></span><span>${total ? "100" : "–"}</span><span></span></div>`;
+    h += `<p class="jnote">Écart = montant actuel moins la cible appliquée au total. Cible levier ${fmt(L, 1)} % du total, répartie ${fmt(S, 1)} % CL2 / ${fmt(100 - S, 1)} % LQQ. Cash levier : la part d’un ETF dont le signal est OUT.</p>`;
+    $("jAlloc").innerHTML = h;
+    const pot = (k) => { const p = R.pots[k]; return `<div class="jkv"><span>${POT_NAME[k]}</span><span>Versé ${eur(p.paid)}</span><span>Valeur ${eur(p.value)}</span><span class="${cls(p.perf)}">${p.perf == null ? "–" : seur(p.perf) + (p.paid ? ` (${pct(p.perf / p.paid * 100)})` : "")}</span></div>`; };
+    $("jPots").innerHTML = pot("dca") + pot("lev");
+  }
+
+  function renderPos(R) {
+    let h = `<div class="jt jt5"><span></span><span>Parts</span><span>PRU</span><span>Cours</span><span>P&L latent</span>`;
+    for (const s of SYMS) {
+      const P = R.pos[s], d = dpOf(s);
+      h += `<span><b>${s}</b></span><span>${P.known ? fmt(P.qty, 0) : "?"}</span><span>${P.pru == null ? "–" : fmt(P.pru, 3)}</span>` +
+        `<span>${fmt(lastPx(s), d)}</span><span class="${cls(P.unreal)}">${P.unreal == null || !P.qty ? "–" : seur(P.unreal) + `<small>${pct(P.unreal / P.cost * 100)}</small>`}</span>`;
+    }
+    h += `</div><p class="jnote">PRU frais inclus. Réalisé depuis le départ : ${SYMS.map((s) => `${s} ${seur(R.pos[s].realized)}`).join(", ")}.</p>`;
+    $("jPos").innerHTML = h;
+  }
+
+  function renderCycles(R) {
+    const rows = [];
+    for (const c of J.hist) rows.push({ s: c.s, in: c.in, out: c.out, a: c.paid, b: c.outv, pnl: c.outv - c.paid, pc: (c.outv / c.paid - 1) * 100, src: "notes" });
+    for (const c of R.cycles) rows.push({ s: c.s, in: c.in, out: c.out, a: c.invested, b: c.proceeds, pnl: c.pnl, pc: c.pnl / c.invested * 100, fees: c.fees, src: "journal" });
+    for (const s of LEV) {
+      const P = R.pos[s];
+      if (P.open && P.qty) rows.push({ s, in: P.open.in, out: null, a: P.open.invested - P.open.proceeds, b: P.value, pnl: P.value - (P.open.invested - P.open.proceeds), pc: (P.value / (P.open.invested - P.open.proceeds) - 1) * 100, fees: P.open.fees, src: "en cours" });
+    }
+    rows.sort((x, y) => (x.in < y.in ? 1 : -1));
+    $("jCycles").innerHTML = rows.length ? rows.map((r) =>
+      `<li><div><b>${r.s}</b> IN ${fdate(r.in)} → ${r.out ? "OUT " + fdate(r.out) : "<em>en cours</em>"} <span class="${cls(r.pnl)}">${seur(r.pnl)} (${pct(r.pc)})</span></div>` +
+      `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "repris des notes" : r.src}</div></li>`).join("")
+      : `<li class="when">Aucun cycle pour l’instant.</li>`;
+  }
+
+  async function renderMoves(R) {
+    const list = [...R.list].reverse();
+    if (!list.length) { $("jMoves").innerHTML = `<li class="when">Aucun mouvement.</li>`; return; }
+    $("jMoves").innerHTML = list.map((e) => {
+      const txt = e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
+        : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, 0)} ${esc(e.s)}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`;
+      return `<li><div class="jmv"><span>${fdate(e.d)} · ${txt}<div class="when" data-tm="${e.id}"></div></span>` +
+        `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></div></li>`;
+    }).join("");
+    for (const e of list) {
+      const tm = await tradeTiming(e); if (!tm) continue;
+      const el = document.querySelector(`[data-tm="${e.id}"]`); if (!el) continue;
+      if (tm.against) { el.innerHTML = `<span class="down">⚠ Contre le signal : dernier signal ${tm.sid} ${tm.sigType === "buy" ? "▲ achat" : "▼ vente"} le ${fdate(tm.sigDate)}</span>`; continue; }
+      if (tm.ref == null) { el.textContent = `Signal ${tm.sid} du ${fdate(tm.sigDate)}`; continue; }
+      el.innerHTML = `Signal ${tm.sid} du ${fdate(tm.sigDate)} · ${tm.delay === 0 ? "exécuté à la 1re séance possible" : `${tm.delay} séance${tm.delay > 1 ? "s" : ""} de retard`} · ` +
+        `réf. clôture ${fdate(tm.refDate)} ${fmt(tm.ref, 3)} · <span class="${cls(-tm.cost)}">${tm.cost > 0 ? "coût" : "gain"} du délai ${eur(Math.abs(tm.cost))}</span>`;
+    }
+  }
+
+  /* ---------- Entry form ---------- */
+  const F = { t: "buy", s: "CL2", pot: "lev", pxEdited: false };
+  function renderForm() {
+    document.querySelectorAll("#jType [data-t]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === F.t));
+    const dep = F.t === "dep";
+    $("jSyms").innerHTML = dep
+      ? ["dca", "lev"].map((k) => `<button class="chip" data-pot="${k}" aria-pressed="${F.pot === k}">${POT_NAME[k]}</button>`).join("")
+      : SYMS.map((s) => `<button class="chip" data-s="${s}" aria-pressed="${F.s === s}">${s}</button>`).join("");
+    $("jTradeF").hidden = dep; $("jDepF").hidden = !dep;
+    if (dep && !$("jAmt").value && J.cfg.monthly[F.pot]) $("jAmt").value = J.cfg.monthly[F.pot];
+    if (!dep) fillPrice();
+    formPreview();
+  }
+  async function fillPrice() {
+    const d = $("jDate").value || today(), rows = await rowsOf(F.s), k = barAt(rows, d);
+    if (k < 0) { $("jPxHint").textContent = "Pas de cours pour cette date, saisis le prix."; return; }
+    $("jPxHint").textContent = `Clôture ${F.s} du ${fdate(rows[k][0])} : ${fmt(rows[k][4], dpOf(F.s))}` + (rows[k][0] !== d ? " (séance précédente)" : "");
+    if (!F.pxEdited) $("jPx").value = rows[k][4];
+    formPreview();
+  }
+  function formPreview() {
+    const el = $("jPrev"); if (!el) return;
+    if (F.t === "dep") { const a = num($("jAmt").value); el.textContent = a ? `Cagnotte ${POT_NAME[F.pot]} +${eur(a)}` : ""; return; }
+    const q = num($("jQty").value), p = num($("jPx").value), f = num($("jFee").value) || 0;
+    if (!q || !p) { el.textContent = ""; return; }
+    const R = compute(), pot = POT_OF[F.s], tot = q * p + (F.t === "buy" ? f : -f);
+    const cashAfter = R.pots[pot].cash + (F.t === "buy" ? -tot : tot);
+    el.innerHTML = `${F.t === "buy" ? "Coût" : "Produit net"} ${eur(tot)} · cash ${POT_NAME[pot]} après : <span class="${cashAfter < 0 ? "down" : ""}">${eur(cashAfter)}</span>` +
+      (f ? ` · frais ${fmt(f / (q * p) * 100, 2)} %` : ` · frais estimés ${fmt(J.cfg.feePct, 2)} % ≈ ${eur(q * p * J.cfg.feePct / 100)}`);
+  }
+  function addEntry() {
+    const d = $("jDate").value || today(), msg = $("jMsg");
+    const id = J.entries.reduce((a, e) => Math.max(a, e.id), 0) + 1;
+    if (F.t === "dep") {
+      const a = num($("jAmt").value);
+      if (!(a > 0)) { msg.textContent = "Montant manquant."; return; }
+      J.entries.push({ id, d, t: "dep", pot: F.pot, a: Math.round(a * 100) / 100 });
+      J.cfg.monthly[F.pot] = a;
+    } else {
+      const q = num($("jQty").value), p = num($("jPx").value), f = num($("jFee").value) || 0;
+      if (!(q > 0) || !Number.isInteger(q)) { msg.textContent = "Nombre de parts manquant ou non entier."; return; }
+      if (!(p > 0)) { msg.textContent = "Prix manquant."; return; }
+      if (!(f >= 0)) { msg.textContent = "Frais invalides."; return; }
+      if (F.t === "sell" && q > compute().pos[F.s].qty) { msg.textContent = `Tu ne détiens que ${compute().pos[F.s].qty} ${F.s}.`; return; }
+      J.entries.push({ id, d, t: F.t, s: F.s, q, p, f: Math.round(f * 100) / 100 });
+    }
+    save();
+    $("jQty").value = ""; $("jFee").value = ""; $("jAmt").value = ""; F.pxEdited = false;
+    msg.textContent = "Enregistré."; setTimeout(() => (msg.textContent = ""), 2000);
+    render(); renderForm();
+  }
+
+  /* ---------- Settings, backup, deletion ---------- */
+  const SET = [
+    ["start.date", "Date du point de départ", "date"],
+    ["start.pos.PE500.qty", "PE500 : parts détenues au départ"],
+    ["start.pos.PE500.pru", "PE500 : PRU au départ (€)"],
+    ["start.dca.paid", "DCA : total versé au départ (€)"],
+    ["start.dca.cash", "DCA : cash au départ (€)"],
+    ["start.lev.paid", "Levier : total versé au départ (€)"],
+    ["start.lev.cash", "Levier : cash au départ (€)"],
+    ["cfg.levShare", "Cible levier, % du total"],
+    ["cfg.cl2Split", "Part CL2 dans le levier, %"],
+    ["cfg.feePct", "Frais estimés, % par ordre"],
+    ["cfg.monthly.dca", "Versement mensuel DCA (€)"],
+    ["cfg.monthly.lev", "Versement mensuel levier (€)"],
+  ];
+  const getP = (path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), J);
+  const setP = (path, v) => { const ks = path.split("."), last = ks.pop(); ks.reduce((o, k) => (o[k] = o[k] || {}), J)[last] = v; };
+  function renderSettings() {
+    if (document.activeElement && document.activeElement.closest("#jSet")) return;
+    $("jSet").innerHTML = SET.map(([p, l, t]) => `<label class="jf"><span>${esc(l)}</span><input data-p="${p}" ${t === "date" ? 'type="date"' : 'inputmode="decimal"'} value="${esc(getP(p) ?? "")}"></label>`).join("");
+  }
+  $("jSet").addEventListener("change", (e) => {
+    const i = e.target.closest("[data-p]"); if (!i) return;
+    const v = i.type === "date" ? i.value : num(i.value);
+    if (Number.isNaN(v)) { i.value = getP(i.dataset.p) ?? ""; return; }
+    setP(i.dataset.p, v); save(); render();
+  });
+  $("jExport").addEventListener("click", async () => {
+    const name = `TradingChart_Journal_${today()}.json`, text = JSON.stringify(J, null, 1);
+    const file = new File([text], name, { type: "application/json" });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } } catch (e) { if (e.name === "AbortError") return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  $("jImport").addEventListener("click", () => $("jFile").click());
+  $("jFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (d.v !== 1 || !Array.isArray(d.entries) || !d.start || !d.cfg) throw new Error("format");
+      if (!confirm("Remplacer le journal de ce téléphone par celui du fichier ?")) return;
+      J = d; save(); render(); renderForm();
+    } catch (err) { alert("Fichier non reconnu : ce n’est pas une sauvegarde du journal."); }
+  });
+  $("jWipe").addEventListener("click", () => {
+    if (!confirm("Effacer tout le journal de ce téléphone ? Exporte une sauvegarde avant si besoin.")) return;
+    store.del(KEY); J = seed(); save(); render(); renderForm();
+  });
+
+  /* ---------- Events ---------- */
+  $("jType").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; F.t = b.dataset.t; renderForm(); });
+  $("jSyms").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.s) { F.s = b.dataset.s; F.pxEdited = false; }
+    if (b.dataset.pot) { F.pot = b.dataset.pot; $("jAmt").value = J.cfg.monthly[F.pot] || ""; }
+    renderForm();
+  });
+  $("jDate").addEventListener("change", () => { F.pxEdited = false; F.t === "dep" ? formPreview() : fillPrice(); });
+  $("jPx").addEventListener("input", () => { F.pxEdited = true; formPreview(); });
+  for (const id of ["jQty", "jFee", "jAmt"]) $(id).addEventListener("input", formPreview);
+  $("jAdd").addEventListener("click", addEntry);
+  $("jMoves").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-del]"); if (!b) return;
+    if (!confirm("Supprimer ce mouvement ?")) return;
+    J.entries = J.entries.filter((x) => x.id !== Number(b.dataset.del)); save(); render();
+  });
+
+  let ready = false;
+  window.renderJournal = function () {
+    if (!ready) { $("jDate").value = today(); ready = true; }
+    render(); renderForm();
+  };
+  // The page may have routed to #journal before this file finished loading.
+  if (location.hash === "#journal" && state.meta) window.renderJournal();
+})();
