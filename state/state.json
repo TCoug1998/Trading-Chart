@@ -1,7 +1,7 @@
 {
   "NDQ": {
     "last_event": "2026-11-10:SELL",
-    "near": true
+    "near": false
   },
   "SPX": {
     "last_event": "2026-12-03:BUY",
