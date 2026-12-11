@@ -5,7 +5,7 @@
   },
   "SPX": {
     "last_event": "2026-12-07:SELL",
-    "near": true,
+    "near": false,
     "pre_alert": "2026-12-02"
   },
   "_health": {
