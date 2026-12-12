@@ -20,7 +20,7 @@
   function seed() {
     return {
       v: 1,
-      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, perInDca: false, levTarget: false, sig: { CL2: "SPX", LQQ: "NDQ" }, monthly: { dca: null, lev: null, per: null } },
+      cfg: { levShare: 50, cl2Split: 50, feePct: 0.35, perInDca: false, levTarget: false, sig: { CL2: "SPX", LQQ: "NDQ" }, filt: { CL2: "sma200", LQQ: "sma200" }, monthly: { dca: null, lev: null, per: null } },
       start: {
         date: "",
         dca: { paid: null, cash: 0 },
@@ -35,7 +35,7 @@
   /* Complète un journal ancien ou importé avec les champs ajoutés depuis (PER). */
   function normalize(d) {
     const b = seed();
-    d.cfg = { ...b.cfg, ...d.cfg, sig: { ...b.cfg.sig, ...(d.cfg || {}).sig }, monthly: { ...b.cfg.monthly, ...(d.cfg || {}).monthly } };
+    d.cfg = { ...b.cfg, ...d.cfg, sig: { ...b.cfg.sig, ...(d.cfg || {}).sig }, filt: { ...b.cfg.filt, ...(d.cfg || {}).filt }, monthly: { ...b.cfg.monthly, ...(d.cfg || {}).monthly } };
     d.start = d.start || b.start;
     for (const k of POTS) d.start[k] = d.start[k] || b.start[k];
     d.start.pos = { ...b.start.pos, ...d.start.pos };
@@ -119,28 +119,31 @@
   }
 
   /* ---------- Signals ---------- */
+  /* Filter that drives each leveraged ETF: 200 SMA or 60 EMA of its index (Réglages). */
+  const filtOf = (s) => (FCOL[J.cfg.filt[s]] ? J.cfg.filt[s] : "sma200");
   function signalOf(s) {
-    const sid = J.cfg.sig[s], m = symMeta(sid);
-    if (!m || !m.lastEvent) return { sid, inMkt: null, ev: null, stale: !m || m.stale };
-    return { sid, inMkt: m.lastEvent.type === "BUY", ev: m.lastEvent, stale: m.stale };
+    const sid = J.cfg.sig[s], f = filtOf(s), m = symMeta(sid), ev = m ? fst(m, f).ev : null;
+    if (!m || !ev) return { sid, f, inMkt: null, ev: null, stale: !m || m.stale };
+    return { sid, f, inMkt: ev.type === "BUY", ev, stale: m.stale };
   }
   /* For a trade: last signal on or before the trade date, first ETF session after it (earliest possible
      execution, the US signal is confirmed after the Paris close), delay in sessions and cost of the delay. */
   async function tradeTiming(e) {
     if (!LEV.includes(e.s) || (e.t !== "buy" && e.t !== "sell")) return null;
-    const sid = J.cfg.sig[e.s], sr = await rowsOf(sid), er = await rowsOf(e.s);
+    const sid = J.cfg.sig[e.s], ci = FCOL[filtOf(e.s)][1], sr = await rowsOf(sid), er = await rowsOf(e.s);
     if (!sr || !er) return null;
     let k = barAt(sr, e.d);
-    while (k >= 0 && !sr[k][6]) k--;
+    while (k >= 0 && !sr[k][ci]) k--;
     if (k < 0) return null;
-    const sigType = sr[k][6] > 0 ? "buy" : "sell", sigDate = sr[k][0];
-    if (sigType !== e.t) return { against: true, sigDate, sid, sigType };
+    const sigType = sr[k][ci] > 0 ? "buy" : "sell", sigDate = sr[k][0];
+    const sidF = `${sid} ${FLAB[filtOf(e.s)]}`;
+    if (sigType !== e.t) return { against: true, sigDate, sid: sidF, sigType };
     let r = barAt(er, sigDate) + 1;
-    if (r <= 0 || r >= er.length) return { sigDate, sid, sigType };
+    if (r <= 0 || r >= er.length) return { sigDate, sid: sidF, sigType };
     const t = barAt(er, e.d);
     const ref = er[r][4], delay = Math.max(0, t - r);
     const cost = e.t === "buy" ? (e.p - ref) * e.q : (ref - e.p) * e.q;
-    return { sigDate, sid, sigType, refDate: er[r][0], ref, delay, cost };
+    return { sigDate, sid: sidF, sigType, refDate: er[r][0], ref, delay, cost };
   }
 
   /* ---------- Rendering ---------- */
@@ -159,7 +162,7 @@
     const lev = R.pots.lev, levVal = lev.value;
     for (const s of LEV) {
       const P = R.pos[s], g = signalOf(s), px = lastPx(s), m = symMeta(s);
-      const sigTxt = g.ev ? `${g.sid} ${g.inMkt ? "▲ IN" : "▼ OUT"} depuis le ${fdate(g.ev.date)}${g.ev.provisional ? " (non confirmé)" : ""}` : `${g.sid} : pas de signal`;
+      const sigTxt = g.ev ? `${g.sid} ${FLAB[g.f]} ${g.inMkt ? "▲ IN" : "▼ OUT"} depuis le ${fdate(g.ev.date)}${g.ev.provisional ? " (non confirmé)" : ""}` : `${g.sid} ${FLAB[g.f]} : pas de signal`;
       if (g.inMkt == null) { out.push(["warn", `${s} : signal inconnu`, sigTxt]); continue; }
       const split = s === "CL2" ? J.cfg.cl2Split : 100 - J.cfg.cl2Split;
       const target = levVal != null ? levVal * split / 100 : null;
@@ -406,6 +409,8 @@
     ["cfg.levTarget", "Appliquer une cible levier sur le total", "bool"],
     ["cfg.levShare", "Cible levier, % du total (si appliquée)"],
     ["cfg.cl2Split", "Part CL2 dans le levier, %"],
+    ["cfg.filt.CL2", "CL2 : filtre du signal (sur son indice)", "filt"],
+    ["cfg.filt.LQQ", "LQQ : filtre du signal (sur son indice)", "filt"],
     ["cfg.feePct", "Frais estimés, % par ordre"],
     ["cfg.monthly.dca", "Versement mensuel DCA (€)"],
     ["cfg.monthly.lev", "Versement mensuel levier (€)"],
@@ -418,11 +423,13 @@
     if (document.activeElement && document.activeElement.closest("#jSet")) return;
     $("jSet").innerHTML = SET.map(([p, l, t]) => t === "bool"
       ? `<label class="jf jck"><input type="checkbox" data-p="${p}" ${getP(p) ? "checked" : ""}><span>${esc(l)}</span></label>`
+      : t === "filt"
+      ? `<label class="jf"><span>${esc(l)}</span><select data-p="${p}">${Object.keys(FCOL).map((f) => `<option value="${f}" ${getP(p) === f ? "selected" : ""}>${FLAB[f]}</option>`).join("")}</select></label>`
       : `<label class="jf"><span>${esc(l)}</span><input data-p="${p}" ${t === "date" ? 'type="date"' : 'inputmode="decimal"'} value="${esc(getP(p) ?? "")}"></label>`).join("");
   }
   $("jSet").addEventListener("change", (e) => {
     const i = e.target.closest("[data-p]"); if (!i) return;
-    const v = i.type === "date" ? i.value : i.type === "checkbox" ? i.checked : num(i.value);
+    const v = i.type === "date" || i.tagName === "SELECT" ? i.value : i.type === "checkbox" ? i.checked : num(i.value);
     if (Number.isNaN(v)) { i.value = getP(i.dataset.p) ?? ""; return; }
     setP(i.dataset.p, v); save(); render();
   });

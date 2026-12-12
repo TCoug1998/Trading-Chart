@@ -22,3 +22,21 @@ self.addEventListener("notificationclick", (e) => {
     await self.clients.openWindow(url);
   })());
 });
+// The browser can replace a push subscription on its own (Chrome, Firefox). The new one is unknown to GitHub,
+// so alerts would stop silently: subscribe again with the same key and tell the user to copy the new code.
+self.addEventListener("pushsubscriptionchange", (e) => {
+  e.waitUntil((async () => {
+    try {
+      const key = e.oldSubscription && e.oldSubscription.options && e.oldSubscription.options.applicationServerKey;
+      if (key && !e.newSubscription && !(await self.registration.pushManager.getSubscription()))
+        await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    } catch (err) { /* the app shows how to reactivate */ }
+    await self.registration.showNotification("Notifications : code à mettre à jour", {
+      body: "Ton téléphone a changé d'abonnement. Ouvre l'app, onglet Alertes, et copie le nouveau code dans GitHub.",
+      icon: "icons/icon-192.png",
+      badge: "icons/badge-96.png",
+      tag: "push-renew",
+      data: { url: "./#alertes" },
+    });
+  })());
+});

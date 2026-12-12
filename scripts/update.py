@@ -1,15 +1,17 @@
-"""Daily data update, 200-day SMA signals and alerts.
+"""Daily data update, trend-filter signals (200 SMA and 60 EMA) and alerts.
 
-Replicates the TradingView script "200-Day Simple Moving Average (Signals)":
-  BUY  = close >= sma and close[1] >= sma[1] and close >= close[1]
-  SELL = close <  sma and close[1] <  sma[1] and close <  close[1]
+Replicates the TradingView script "200-Day Simple Moving Average (Signals)", applied to each filter line:
+  BUY  = close >= line and close[1] >= line[1] and close >= close[1]
+  SELL = close <  line and close[1] <  line[1] and close <  close[1]
   A signal fires on the first BUY after a SELL (or the first ever), and vice versa.
+The 60 EMA filter uses the same rule with a 60-day exponential moving average as the line.
 
 Secrets are read from environment variables only and are never printed.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import os
@@ -31,6 +33,13 @@ WEB = ROOT / "web"
 SITE = ROOT / "_site"
 
 SMA_LEN = 200
+EMA_LEN = 60
+# Trend filters. Each one has its own line and signal columns in the per-symbol rows:
+# rows = [date, open, high, low, close, sma200, sma200_signal, ema60, ema60_signal]
+FILTERS = {
+    "sma200": {"label": "200 SMA", "line": 5, "sig": 6},
+    "ema60": {"label": "60 EMA", "line": 7, "sig": 8},
+}
 SESSIONS = {
     # timezone, official close, time after which the daily bar is treated as final
     "us": ("America/New_York", dtime(16, 0), dtime(16, 10)),
@@ -45,6 +54,7 @@ REPORT: list[str] = []
 LAST = {"push": "", "email": ""}       # last log line per channel, for the health report
 HISTORY: list[dict] = []               # alerts sent during this run
 HEALTH: dict = {}                      # latest status per channel
+PUSH_DEV: dict = {}                    # push result per device fingerprint during this run
 NOW_UTC = datetime.now(timezone.utc)
 
 
@@ -98,6 +108,22 @@ def sma(values: list[float], length: int = SMA_LEN) -> list[float | None]:
         else:
             window += values[i] - values[i - length]
         out[i] = window / length
+    return out
+
+
+def ema(values: list[float], length: int = EMA_LEN) -> list[float | None]:
+    """Exponential moving average, alpha = 2 / (length + 1), as ta.ema. Seeded with the simple average of
+    the first `length` bars (None before). The seed only affects the first few hundred bars: with decades of
+    history the values are identical to TradingView's."""
+    out: list[float | None] = [None] * len(values)
+    if len(values) < length:
+        return out
+    a = 2 / (length + 1)
+    e = sum(values[:length]) / length
+    out[length - 1] = e
+    for i in range(length, len(values)):
+        e = a * values[i] + (1 - a) * e
+        out[i] = e
     return out
 
 
@@ -193,6 +219,8 @@ def build_symbol(sym: dict, rows, years: int, now_utc: datetime) -> dict:
     closes = [r[4] for r in rows]
     dma = sma(closes)
     ev = signals(closes, dma)
+    ema_l = ema(closes)
+    ev_e = signals(closes, ema_l)
     provisional, _ = session_status(rows[-1][0], sym["session"], now_utc)
     cutoff = rows[-1][0] - timedelta(days=365 * years + 5)
     out_rows = []
@@ -204,6 +232,8 @@ def build_symbol(sym: dict, rows, years: int, now_utc: datetime) -> dict:
             round(r[1], dp), round(r[2], dp), round(r[3], dp), round(r[4], dp),
             None if dma[i] is None else round(dma[i], dp + 2),
             ev[i],
+            None if ema_l[i] is None else round(ema_l[i], dp + 2),
+            ev_e[i],
         ])
     return {
         "id": sym["id"],
@@ -214,26 +244,40 @@ def build_symbol(sym: dict, rows, years: int, now_utc: datetime) -> dict:
     }
 
 
+def col(row: list, i: int):
+    """Column of a data row; files published before the 60 EMA have no EMA columns."""
+    return row[i] if len(row) > i else None
+
+
+def filter_stats(rows: list, f: str, provisional: bool) -> dict:
+    li, si = FILTERS[f]["line"], FILTERS[f]["sig"]
+    last, prev = rows[-1], rows[-2] if len(rows) > 1 else rows[-1]
+    c, v, pv = last[4], col(last, li), col(prev, li)
+    evt = None
+    for r in reversed(rows):
+        if col(r, si):
+            evt = {"date": r[0], "type": "BUY" if r[si] > 0 else "SELL"}
+            break
+    if evt and evt["date"] == last[0]:
+        evt["provisional"] = provisional
+    return {"v": v, "up": v is not None and pv is not None and v >= pv,
+            "dist": (c / v - 1) * 100 if v else None, "above": v is not None and c >= v, "ev": evt}
+
+
 def summarize(data: dict, section: str, stale: bool) -> dict:
     rows = data["rows"]
     last, prev = rows[-1], rows[-2] if len(rows) > 1 else rows[-1]
-    c, p, s = last[4], prev[4], last[5]
-    ps = prev[5]
-    evt = None
-    for r in reversed(rows):
-        if r[6]:
-            evt = {"date": r[0], "type": "BUY" if r[6] > 0 else "SELL"}
-            break
-    if evt and evt["date"] == last[0]:
-        evt["provisional"] = data["provisional"]
+    c, p = last[4], prev[4]
+    fs = {f: filter_stats(rows, f, data["provisional"]) for f in FILTERS}
+    s0 = fs["sma200"]
     return {
         "id": data["id"], "name": data["name"], "section": section, "dp": data["dp"],
         "date": last[0], "last": c, "prev": p,
         "chg": c - p, "chgPct": (c / p - 1) * 100 if p else 0,
-        "sma": s, "smaUp": (s is not None and ps is not None and s >= ps),
-        "distPct": (c / s - 1) * 100 if s else None,
-        "above": (s is not None and c >= s),
-        "lastEvent": evt, "provisional": data["provisional"], "stale": stale,
+        # 200 SMA fields kept under their original names; every filter is in "f"
+        "sma": s0["v"], "smaUp": s0["up"], "distPct": s0["dist"], "above": s0["above"], "lastEvent": s0["ev"],
+        "f": fs,
+        "provisional": data["provisional"], "stale": stale,
         "file": safe_name(data["id"]),
     }
 
@@ -318,6 +362,27 @@ def vapid_public_key() -> str | None:
         return None
 
 
+def device_id(sub: dict) -> str:
+    """Short fingerprint of a push subscription (SHA-256 of its endpoint). Published on the site so the app
+    can tell whether this phone is the one registered on GitHub; the endpoint itself is never published."""
+    return hashlib.sha256(str(sub.get("endpoint", "")).encode()).hexdigest()[:16]
+
+
+def push_subscriptions(quiet: bool = False) -> list[dict] | None:
+    """Subscriptions from the WEBPUSH_SUBSCRIPTION secret: a list, or None when missing or invalid."""
+    raw = os.environ.get("WEBPUSH_SUBSCRIPTION", "").strip()
+    if not raw:
+        return None
+    try:
+        subs = json.loads(raw)
+    except json.JSONDecodeError:
+        if not quiet:
+            log("Push: WEBPUSH_SUBSCRIPTION is not valid JSON")
+        return None
+    subs = [subs] if isinstance(subs, dict) else subs
+    return [s for s in subs if isinstance(s, dict) and s.get("endpoint")] if isinstance(subs, list) else None
+
+
 def send_push(title: str, body: str, url: str) -> tuple[bool, bool]:
     """Return (sent_to_at_least_one, a_subscription_expired)."""
     key = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
@@ -326,13 +391,11 @@ def send_push(title: str, body: str, url: str) -> tuple[bool, bool]:
         miss = [n for n, v in (("VAPID_PRIVATE_KEY", key), ("WEBPUSH_SUBSCRIPTION", raw)) if not v]
         log(f"Push: not configured, missing secret(s) {', '.join(miss)}")
         return False, False
-    try:
-        subs = json.loads(raw)
-    except json.JSONDecodeError:
-        log("Push: WEBPUSH_SUBSCRIPTION is not valid JSON")
+    subs = push_subscriptions()
+    if not subs:
+        if subs is not None:
+            log("Push: WEBPUSH_SUBSCRIPTION holds no subscription")
         return False, False
-    if isinstance(subs, dict):
-        subs = [subs]
     from pywebpush import WebPushException, webpush
 
     sent, expired = False, False
@@ -350,15 +413,19 @@ def send_push(title: str, body: str, url: str) -> tuple[bool, bool]:
                 ttl=86400,
             )
             sent = True
+            PUSH_DEV[device_id(sub)] = "ok"
             log(f"Push: sent to device {i}")
         except WebPushException as exc:
             status = getattr(exc.response, "status_code", None)
             if status in (404, 410):
                 expired = True
+                PUSH_DEV[device_id(sub)] = "expired"
                 log(f"Push: device {i} subscription expired")
             else:
+                PUSH_DEV[device_id(sub)] = "fail"
                 log(f"Push: device {i} failed (HTTP {status})")
         except Exception as exc:
+            PUSH_DEV[device_id(sub)] = "fail"
             log(f"Push: device {i} failed ({type(exc).__name__})")
     return sent, expired
 
@@ -394,68 +461,88 @@ def notify(title: str, body: str, url: str, sym: str = "", kind: str = "") -> bo
     return pushed or mailed
 
 
-def describe(s: dict) -> str:
-    dp = s["dp"]
-    dist = s["distPct"]
+def describe(s: dict, f: str = "sma200") -> str:
+    dp, st = s["dp"], s["f"][f]
     return (f"Dernière clôture ({fmt_date(s['date'])}) {fmt_num(s['last'], dp)}, "
-            f"200 SMA {fmt_num(s['sma'], dp)}, écart {dist:+.2f} %.")
+            f"{FILTERS[f]['label']} {fmt_num(st['v'], dp)}, écart {st['dist']:+.2f} %.")
 
 
-def alert_ids(cfg: dict) -> list[str]:
-    """Symbols that send 200 SMA alerts: "alert_symbols" list (older configs: "alert_symbol")."""
-    ids = cfg.get("alert_symbols")
-    if not isinstance(ids, list):
-        ids = [cfg.get("alert_symbol", "SPX")]
+def alert_map(cfg: dict) -> dict[str, str]:
+    """Symbols that send alerts and their filter choice: "sma200", "ema60" or "both".
+    "alert_symbols" is either {"SPX": "sma200", "NDQ": "ema60"} or a plain list (200 SMA, older configs);
+    very old configs have a single "alert_symbol"."""
+    raw = cfg.get("alert_symbols")
+    if isinstance(raw, dict):
+        items = list(raw.items())
+    elif isinstance(raw, list):
+        items = [(i, "sma200") for i in raw]
+    else:
+        items = [(cfg.get("alert_symbol", "SPX"), "sma200")]
     known = {x["id"] for sec in cfg["sections"] for x in sec["symbols"]}
-    out = []
-    for i in ids:
-        if i in known and i not in out:
-            out.append(i)
-        elif i not in known:
-            log(f"Alerts: unknown symbol '{i}' in alert_symbols, ignored")
+    out: dict[str, str] = {}
+    for sid, choice in items:
+        if sid not in known:
+            log(f"Alerts: unknown symbol '{sid}' in alert_symbols, ignored")
+            continue
+        if choice not in FILTERS and choice != "both":
+            log(f"Alerts: unknown filter '{choice}' for {sid}, 200 SMA used")
+            choice = "sma200"
+        out.setdefault(sid, choice)
     return out
 
 
-def process_alerts(summary: dict, data: dict, cfg: dict, state: dict, now_utc: datetime, url: str) -> None:
-    ids = alert_ids(cfg)
-    if not ids:
+def filters_of(choice: str) -> list[str]:
+    return list(FILTERS) if choice == "both" else [choice]
+
+
+def process_alerts(summary: dict, data: dict, amap: dict, cfg: dict, state: dict, now_utc: datetime, url: str) -> None:
+    if not amap:
         log("Alerts: no symbol selected in alert_symbols")
         return
     if os.environ.get("TEST_ALERT", "").lower() == "true":
         lines = []
-        for sid in ids:
+        for sid, choice in amap.items():
             s = summary.get(sid)
-            if s and s.get("sma") is not None:
-                trend = "au-dessus" if s["above"] else "en dessous"
-                lines.append(f"{sid} est {trend} de sa 200 SMA. {describe(s)}")
-            else:
-                lines.append(f"{sid} : données indisponibles.")
-        ok = notify("Test d'alerte", "Les alertes fonctionnent pour : " + ", ".join(ids) + ".\n" + "\n".join(lines), url,
-                    ",".join(ids), "TEST")
+            for f in filters_of(choice):
+                lab = FILTERS[f]["label"]
+                if s and s["f"][f]["v"] is not None:
+                    trend = "au-dessus" if s["f"][f]["above"] else "en dessous"
+                    lines.append(f"{sid} est {trend} de sa {lab}. {describe(s, f)}")
+                else:
+                    lines.append(f"{sid} ({lab}) : données indisponibles.")
+        names = ", ".join(f"{sid} ({' + '.join(FILTERS[f]['label'] for f in filters_of(c))})" for sid, c in amap.items())
+        ok = notify("Test d'alerte", "Les alertes fonctionnent pour : " + names + ".\n" + "\n".join(lines), url,
+                    ",".join(amap), "TEST")
         log(f"Test alert: {'delivered' if ok else 'not delivered'}")
-    for sid in ids:
-        process_symbol(sid, summary, data, cfg, state, now_utc, url)
+    for sid, choice in amap.items():
+        s, d = summary.get(sid), data.get(sid)
+        if not s or not d or s.get("stale") or s.get("sma") is None:
+            log(f"Alerts: {sid} data unavailable this run, no alert evaluated")
+            st = state.setdefault(sid, {})
+            today = NOW_UTC.date().isoformat()
+            if st.get("data_alert") != today:      # at most one warning per day
+                notify(f"{sid} : données indisponibles",
+                       f"Les cours de {sid} n'ont pas pu être mis à jour. Ses alertes sont suspendues "
+                       "jusqu'au retour des données.", url, sid, "DATA")
+                st["data_alert"] = today
+            continue
+        for f in filters_of(choice):
+            process_filter(sid, f, s, d, cfg, state, now_utc, url)
 
 
-def process_symbol(sid: str, summary: dict, data: dict, cfg: dict, state: dict, now_utc: datetime, url: str) -> None:
-    s = summary.get(sid)
-    d = data.get(sid)
-    if not s or not d or s.get("stale") or s.get("sma") is None:
-        log(f"Alerts: {sid} data unavailable this run, no alert evaluated")
-        st = state.setdefault(sid, {})
-        today = NOW_UTC.date().isoformat()
-        if st.get("data_alert") != today:      # at most one warning per day
-            notify(f"{sid} : données indisponibles",
-                   f"Les cours de {sid} n'ont pas pu être mis à jour. Les alertes 200 SMA de {sid} sont suspendues "
-                   "jusqu'au retour des données.", url, sid, "DATA")
-            st["data_alert"] = today
+def process_filter(sid: str, f: str, s: dict, d: dict, cfg: dict, state: dict, now_utc: datetime, url: str) -> None:
+    li, si, lab = FILTERS[f]["line"], FILTERS[f]["sig"], FILTERS[f]["label"]
+    if s["f"][f]["v"] is None:
+        log(f"Alerts: {sid} {lab} not available yet, no alert evaluated")
         return
     sym_cfg = next(x for sec in cfg["sections"] for x in sec["symbols"] if x["id"] == sid)
     rows = d["rows"]
-    st = state.setdefault(sid, {})
+    # The 200 SMA keeps the original state key, so its alert memory carries over.
+    st = state.setdefault(sid if f == "sma200" else f"{sid}|{f}", {})
+    tag = f" ({lab})"
 
     confirmed = rows[:-1] if d["provisional"] else rows
-    last_evt = next(((r[0], r[6]) for r in reversed(confirmed) if r[6]), None)
+    last_evt = next(((r[0], r[si]) for r in reversed(confirmed) if col(r, si)), None)
     if last_evt:
         key = f"{last_evt[0]}:{'BUY' if last_evt[1] > 0 else 'SELL'}"
         recent_dates = [r[0] for r in confirmed[-10:]]  # catch up after missed runs
@@ -463,40 +550,40 @@ def process_symbol(sid: str, summary: dict, data: dict, cfg: dict, state: dict, 
             first_run = "last_event" not in st
             if (not first_run and last_evt[0] in recent_dates) or (first_run and last_evt[0] == confirmed[-1][0]):
                 kind = "ACHAT" if last_evt[1] > 0 else "VENTE"
-                sentence = ("repasse au-dessus de sa 200 SMA" if last_evt[1] > 0 else "casse sa 200 SMA")
-                body = (f"Signal {kind} confirmé à la clôture du {fmt_date(last_evt[0])} : {sid} {sentence}. "
-                        f"{describe(s)}")
-                notify(f"{sid} : signal {kind}", body, url, sid, "BUY" if last_evt[1] > 0 else "SELL")
+                sentence = (f"repasse au-dessus de sa {lab}" if last_evt[1] > 0 else f"casse sa {lab}")
+                body = (f"Signal {kind} {lab} confirmé à la clôture du {fmt_date(last_evt[0])} : {sid} {sentence}. "
+                        f"{describe(s, f)}")
+                notify(f"{sid} : signal {kind}{tag}", body, url, sid, ("BUY" if last_evt[1] > 0 else "SELL") + "|" + f)
             else:
-                log(f"Alerts: {sid} older signal recorded without alert")
+                log(f"Alerts: {sid} {lab} older signal recorded without alert")
             st["last_event"] = key
 
-    # Proximity: confirmed close within X % of the 200 SMA (one alert per approach)
+    # Proximity: confirmed close within X % of the filter line (one alert per approach)
     pct_zone = float(cfg.get("proximity_pct", 2))
     last_c = confirmed[-1] if confirmed else None
-    if pct_zone > 0 and last_c and last_c[5]:
-        dist = (last_c[4] / last_c[5] - 1) * 100
+    if pct_zone > 0 and last_c and col(last_c, li):
+        dist = (last_c[4] / last_c[li] - 1) * 100
         if abs(dist) <= pct_zone:
             if not st.get("near"):
                 signal_today = last_evt is not None and last_evt[0] == last_c[0]
                 if not signal_today:   # a crossing signal already covers this close
                     side, nxt = ("au-dessus", "VENTE si la baisse continue") if dist >= 0 else ("en dessous", "ACHAT si la hausse continue")
-                    body = (f"{sid} clôture à {abs(dist):.2f} % {side} de sa 200 SMA le {fmt_date(last_c[0])} "
-                            f"({fmt_num(last_c[4], s['dp'])} contre {fmt_num(last_c[5], s['dp'])}). "
+                    body = (f"{sid} clôture à {abs(dist):.2f} % {side} de sa {lab} le {fmt_date(last_c[0])} "
+                            f"({fmt_num(last_c[4], s['dp'])} contre {fmt_num(last_c[li], s['dp'])}). "
                             f"Un signal {nxt} devient possible dans les prochaines séances.")
-                    notify(f"{sid} : proche de la 200 SMA", body, url, sid, "NEAR")
+                    notify(f"{sid} : proche de la {lab}", body, url, sid, "NEAR|" + f)
                 st["near"] = True
         elif abs(dist) > pct_zone * 1.25:     # leave the zone clearly before re-arming
             st["near"] = False
 
     # Pre-alert during the last part of the session
-    if d["provisional"] and rows[-1][6]:
+    if d["provisional"] and col(rows[-1], si):
         _, minutes = session_status(date.fromisoformat(rows[-1][0]), sym_cfg["session"], now_utc)
         if minutes is not None and 0 < minutes <= cfg.get("pre_alert_minutes", 75) and st.get("pre_alert") != rows[-1][0]:
-            kind = "ACHAT" if rows[-1][6] > 0 else "VENTE"
-            body = (f"Signal {kind} probable à la clôture de ce soir (dans {int(minutes)} min) si le cours tient. "
-                    f"{describe(s)} Non confirmé tant que la séance n'est pas close.")
-            notify(f"{sid} : pré-alerte {kind}", body, url, sid, "PRE")
+            kind = "ACHAT" if rows[-1][si] > 0 else "VENTE"
+            body = (f"Signal {kind} {lab} probable à la clôture de ce soir (dans {int(minutes)} min) si le cours tient. "
+                    f"{describe(s, f)} Non confirmé tant que la séance n'est pas close.")
+            notify(f"{sid} : pré-alerte {kind}{tag}", body, url, sid, "PRE|" + f)
             st["pre_alert"] = rows[-1][0]
 
 
@@ -546,13 +633,24 @@ def main() -> int:
             data[sym["id"]] = built
             summary[sym["id"]] = summarize(built, sec["title"], stale)
 
-    process_alerts(summary, data, cfg, state, now_utc, url)
+    amap = alert_map(cfg)
+    process_alerts(summary, data, amap, cfg, state, now_utc, url)
+
+    # Push devices registered on GitHub, by fingerprint, with their last known delivery status.
+    devs = state.get("_push_dev", {})
+    for k, v in PUSH_DEV.items():
+        devs[k] = {"status": v, "t": now_utc.isoformat(timespec="seconds")}
+    registered = [device_id(x) for x in (push_subscriptions(quiet=True) or [])]
+    state["_push_dev"] = {k: v for k, v in devs.items() if k in registered}
 
     meta = {
         "generated": now_utc.isoformat(timespec="seconds"),
         "pushKey": vapid_public_key(),
-        "alertSymbol": (alert_ids(cfg) or ["SPX"])[0],
-        "alertSymbols": alert_ids(cfg),
+        "alertSymbol": (list(amap) or ["SPX"])[0],
+        "alertSymbols": list(amap),
+        "alertFilters": amap,
+        "filters": {k: v["label"] for k, v in FILTERS.items()},
+        "pushDevices": [{"id": k, **state["_push_dev"].get(k, {"status": "unknown"})} for k in registered],
         "repo": os.environ.get("GITHUB_REPOSITORY", ""),
         "proximityPct": cfg.get("proximity_pct", 2),
         "health": {**state.get("_health", {}), **HEALTH},

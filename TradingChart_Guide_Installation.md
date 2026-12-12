@@ -2,7 +2,7 @@
 
 Durée : environ 15 minutes, une seule fois. Un ordinateur est plus confortable pour les étapes 1 à 5, le téléphone suffit ensuite.
 
-Résultat : l'app Trading Chart sur ton téléphone avec ta liste de surveillance, le graphique et ton indicateur 200 SMA, plus une alerte push et e-mail à chaque signal ACHAT ou VENTE sur les symboles que tu choisis (SPX par défaut).
+Résultat : l'app Trading Chart sur ton téléphone avec ta liste de surveillance, le graphique et ton indicateur 200 SMA ou 60 EMA, plus une alerte push et e-mail à chaque signal ACHAT ou VENTE sur les symboles que tu choisis (SPX par défaut).
 
 ## 1. Créer le dépôt GitHub
 
@@ -62,20 +62,24 @@ Plusieurs appareils : mets les codes entre crochets, séparés par une virgule :
 
 * Mise à jour toutes les heures en semaine, toutes les 6 heures le week-end. Les cours viennent de Yahoo Finance, en différé.
 * Signal confirmé : envoyé à la première mise à jour après la clôture du marché concerné, vers 22:20 heure de Paris pour les États-Unis, vers 18:20 pour Paris. Les tâches planifiées de GitHub peuvent avoir jusqu'à 30 minutes de retard.
-* Proximité : une alerte quand un symbole choisi clôture à moins de 2 % de sa 200 SMA, une seule fois par approche. Seuil réglable avec `"proximity_pct"` dans `config/symbols.json`.
+* Proximité : une alerte quand un symbole choisi clôture à moins de 2 % de son filtre (200 SMA ou 60 EMA), une seule fois par approche. Seuil réglable avec `"proximity_pct"` dans `config/symbols.json`.
 * Surveillance : si les cours d'un symbole choisi ne peuvent plus être récupérés, tu es prévenu une fois par jour. Si le push ou l'e-mail échoue, l'autre canal te prévient. L'onglet Alertes affiche l'état de chaque canal et l'historique des 20 dernières alertes.
 * Pré-alerte : envoyée une fois dans la dernière heure de séance si le signal se formerait à la clôture au cours actuel. Ce n'est pas une confirmation.
 * Rattrapage : si des mises à jour ont échoué, un signal des 10 dernières séances non encore notifié est envoyé au retour.
 
-## Choisir les symboles qui envoient une alerte
+## Choisir les symboles et le filtre qui envoient une alerte
 
-Onglet **Alertes**, carte **Symboles avec alerte 200 SMA** : coche les symboles voulus, **Copier la ligne**, puis **Ouvrir le fichier sur GitHub**. Dans `config/symbols.json`, remplace la ligne qui commence par `"alert_symbols"` (ou `"alert_symbol"` sur une ancienne version) par la ligne copiée, puis **Commit changes**. Exemple : `"alert_symbols": ["SPX", "NDQ"],`. Les alertes portent sur la 200 SMA de chaque symbole choisi.
+Deux filtres de tendance, avec la même règle de signal (deux clôtures consécutives du même côté de la ligne, clôture dans le sens du croisement) : la **200 SMA** (moyenne simple 200 jours) et la **60 EMA** (moyenne exponentielle 60 jours).
+
+Onglet **Alertes**, carte **Symboles avec alerte et filtre** : pour chaque symbole, active **SMA 200**, **EMA 60** ou les deux (deux alertes séparées), puis **Copier la ligne** et **Ouvrir le fichier sur GitHub**. Dans `config/symbols.json`, remplace la ligne qui commence par `"alert_symbols"` par la ligne copiée, puis **Commit changes**. Exemple : `"alert_symbols": {"SPX": "sma200", "NDQ": "both"},` (valeurs possibles : `"sma200"`, `"ema60"`, `"both"`). L'ancien format en liste, `["SPX", "NDQ"]`, reste accepté et vaut 200 SMA.
+
+Sur le graphique, le bouton **SMA 200 ⇄** sous le cours bascule l'affichage entre les deux filtres. Dans le Journal, **Réglages et sauvegarde** : choisis le filtre qui pilote CL2 et LQQ.
 
 ## Entretien
 
 * **Être prévenu si GitHub ne tourne plus** : sur GitHub, avatar en haut à droite, **Settings**, **Notifications**, section **Actions** : coche **Only notify for failed workflows** et l'envoi par e-mail. GitHub t'écrira si une mise à jour échoue.
 
 * **Changer la liste** : modifie `config/symbols.json` sur GitHub (code Yahoo dans `yahoo`, nombre de décimales dans `dp`). Les symboles introuvables sont listés en bas de l'onglet Liste.
-* **Abonnement push expiré** (fréquent sur iPhone après une réinstallation) : l'e-mail d'alerte te le signale. Refais l'étape 6, points 5 et 6.
+* **Notifications push** : l'app vérifie que l'abonnement du téléphone est bien celui enregistré sur GitHub. Sinon, un bandeau rouge s'affiche : touche-le, copie le code et remplace le secret `WEBPUSH_SUBSCRIPTION`. Causes habituelles : app supprimée et réinstallée de l'écran d'accueil, données du site effacées, abonnement renouvelé par le navigateur (une notification te le signale alors). Ne réactive pas les notifications quand tout est vert : l'app garde désormais l'abonnement existant.
 * **Inactivité** : GitHub suspend les tâches planifiées d'un dépôt public sans activité pendant 60 jours. L'app enregistre un petit fichier chaque mois pour l'éviter. Si GitHub t'envoie malgré tout un e-mail de suspension, réactive le workflow dans l'onglet Actions.
 * **Mot de passe ou clé compromis** : remplace le secret concerné sur GitHub. Pour la clé d'alerte, génère-en une nouvelle puis refais l'étape 6.

@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-12-03.4">
+<meta name="app-version" content="2026-12-11.1">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12161f" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -107,6 +107,9 @@ nav.tabs svg { width: 24px; height: 24px; }
 .eye .eye-off { display: none; }
 .sma-off .eye .eye-on { display: none; } .sma-off .eye .eye-off { display: inline; }
 .sma-off .hdr .l3 > span, .sma-off .hdr .l4 { opacity: .45; }
+.filt { pointer-events: auto; font: inherit; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 1px 6px; margin-right: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.filt svg { width: 12px; height: 12px; }
 .tbar {
   display: flex; align-items: center; gap: 2px; padding: 0 6px; border-top: 1px solid var(--line);
   overflow-x: auto; scrollbar-width: none; min-height: 42px;
@@ -177,6 +180,14 @@ header.bar small { color: var(--muted); font-size: 12px; display: block; }
 .hist .ch { font-size: 12px; margin-left: 6px; }
 #updated.late { color: var(--down); font-weight: 600; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 10px 0; }
+.fpicks { display: grid; grid-template-columns: 1fr; gap: 0; margin: 10px 0; }
+.fpick { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.fpick:first-child { border-top: 0; }
+.fpick > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpick button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 8px; padding: 5px 9px; cursor: pointer; }
+.fpick button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--panel); font-weight: 600; }
+#pushBanner { position: fixed; left: 12px; right: 12px; top: calc(8px + env(safe-area-inset-top)); z-index: 50; border: 0; border-radius: 12px; padding: 11px 14px; font: inherit; font-weight: 600; background: var(--down); color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.35); cursor: pointer; text-align: left; }
+#pushBanner[hidden] { display: none; }
 .picks label {
   display: flex; align-items: center; gap: 7px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 9px;
   font-size: 14px; font-weight: 600; cursor: pointer; background: var(--bg);
@@ -213,7 +224,7 @@ textarea {
 .jchips .chip { flex: 1; border: 1px solid var(--line); background: var(--bg); border-radius: 9px; padding: 9px 0; font-weight: 600; cursor: pointer; color: var(--text); }
 .jchips .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); }
 .jf { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
-.jf input { font: inherit; font-size: 16px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
+.jf input, .jf select { font: inherit; font-size: 16px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
 .jrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .jhint, .jnote { color: var(--muted); font-size: 12.5px; margin: 0; }
 .jprev { font-size: 13.5px; min-height: 19px; }
@@ -258,7 +269,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
           <span class="tag" id="qTag" hidden></span>
         </div>
         <div class="l2" id="l2"></div>
-        <div class="l3"><button class="eye" id="eyeBtn" aria-label="Afficher ou masquer la 200 SMA" aria-pressed="true"><svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button><span id="l3"></span></div>
+        <div class="l3"><button class="eye" id="eyeBtn" aria-label="Afficher ou masquer le filtre" aria-pressed="true"><svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button><button class="filt" id="filtBtn" aria-label="Changer de filtre (200 SMA ou 60 EMA)"><span id="filtLab">SMA 200</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/></svg></button><span id="l3"></span></div>
         <div class="l4" id="l4"></div>
       </div>
       <div id="chart"></div>
@@ -305,9 +316,10 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
         </div>
       </div>
       <div class="card">
-        <h2>Symboles avec alerte 200 SMA</h2>
+        <h2>Symboles avec alerte et filtre</h2>
         <p id="alertNow"></p>
-        <div class="picks" id="picks"></div>
+        <p>Pour chaque symbole, choisis le filtre qui déclenche les alertes : 200 SMA, 60 EMA, ou les deux (alertes séparées). Aucun bouton actif : pas d’alerte.</p>
+        <div class="fpicks" id="picks"></div>
         <p>Pour appliquer ton choix : copie la ligne ci-dessous, ouvre le fichier sur GitHub, remplace la ligne qui commence par <strong>"alert_symbols"</strong>, puis <strong>Commit changes</strong>. L’app se met à jour en 2 à 3 minutes.</p>
         <textarea id="pickText" readonly aria-label="Ligne de configuration" style="min-height:44px"></textarea>
         <button class="secondary" id="pickCopy">Copier la ligne</button>
@@ -320,10 +332,10 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
       <div class="card">
         <h2>Quand les alertes partent</h2>
         <p><strong>Signal confirmé</strong> : à la première mise à jour après la clôture du marché concerné : vers 22:20 heure de Paris pour les indices et ETF américains, vers 18:20 pour Paris. Parfois jusqu’à 30 min plus tard selon la charge de GitHub. Par push et par e-mail.</p>
-        <p><strong>Proximité</strong> : quand un symbole choisi clôture à moins de <span id="proxPct">2</span> % de sa 200 SMA, une seule fois par approche.</p>
+        <p><strong>Proximité</strong> : quand un symbole choisi clôture à moins de <span id="proxPct">2</span> % de son filtre (200 SMA ou 60 EMA), une seule fois par approche.</p>
         <p><strong>Surveillance</strong> : si les cours d’un symbole choisi ne peuvent plus être récupérés, ou si un canal d’envoi échoue, tu es prévenu par l’autre canal.</p>
         <p><strong>Pré-alerte</strong> : dans la dernière heure de séance, si le signal se formerait à la clôture au cours actuel. Elle n’est pas une confirmation.</p>
-        <p>Règle identique à ton indicateur TradingView : deux clôtures consécutives du même côté de la 200 SMA, clôture dans le sens du croisement, un seul signal par changement de tendance.</p>
+        <p>Règle identique à ton indicateur TradingView, appliquée à la 200 SMA ou à la 60 EMA : deux clôtures consécutives du même côté de la ligne, clôture dans le sens du croisement, un seul signal par changement de tendance.</p>
       </div>
       <div class="card">
         <h2>Clé d’alerte</h2>
@@ -398,6 +410,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
     </div>
   </section>
 
+  <button id="pushBanner" hidden></button>
   <button id="updBanner" hidden>Nouvelle version de l’app disponible : toucher pour mettre à jour</button>
   <nav class="tabs" aria-label="Navigation">
     <button data-go="liste" aria-label="Liste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h6M9 13h6M9 17h4"/></svg>Liste</button>
@@ -421,7 +434,17 @@ const store = {
   del(k) { try { localStorage.removeItem("tc." + k); } catch (e) {} },
 };
 const state = { meta: null, cur: null, data: {}, tf: "1A", candles: store.get("candles", false),
-  sma: store.get("sma", true), editing: false, closed: store.get("closed", []) };
+  sma: store.get("sma", true), filt: store.get("filt", "sma200"), editing: false, closed: store.get("closed", []) };
+/* Trend filters: line and signal columns in the data rows [date, o, h, l, c, sma200, sig, ema60, sig]. */
+const FCOL = { sma200: [5, 6], ema60: [7, 8] };
+const FLAB = { sma200: "SMA 200", ema60: "EMA 60" };
+if (!FCOL[state.filt]) state.filt = "sma200";
+/* Summary values of a symbol for one filter (summaries published before the 60 EMA only have the 200 SMA). */
+function fst(s, f = state.filt) {
+  if (s.f && s.f[f]) return s.f[f];
+  return f === "sma200" ? { v: s.sma, up: s.smaUp, dist: s.distPct, above: s.above, ev: s.lastEvent }
+    : { v: null, up: false, dist: null, above: false, ev: null };
+}
 const wide = matchMedia("(min-width: 1000px)");
 
 /* ---------- Formatting: space thousands, point decimals, DD/MM/YYYY ---------- */
@@ -559,10 +582,11 @@ function styleSeries() {
 }
 function setSeriesData(resetRange) {
   const t = theme(), pf = { type: "price", precision: dp, minMove: Math.pow(10, -dp) };
-  const closes = [], smas = [], bands = [], candles = [];
+  const closes = [], smas = [], bands = [], candles = [], [vi, ei] = FCOL[state.filt];
   marks = [];
   rows.forEach((r, i) => {
-    const [time, o, h, l, c, s, ev] = r, pc = i ? rows[i - 1][4] : c, ps = i ? rows[i - 1][5] : s;
+    const [time, o, h, l, c] = r, s = r[vi] ?? null, ev = r[ei] || 0;
+    const pc = i ? rows[i - 1][4] : c, ps = i ? rows[i - 1][vi] ?? null : s;
     closes.push({ time, value: c, color: c >= pc ? t.up : t.down });
     if (s != null) smas.push({ time, value: s, color: alpha(s >= (ps ?? s) ? t.up : t.down, .35) });
     else smas.push({ time });
@@ -642,7 +666,8 @@ function header(i) {
   const s = curSym; if (!s) return;
   const d = s.dp;
   if (i >= 0 && rows[i]) {
-    const [, o, h, l, c, sma] = rows[i], pc = i ? rows[i - 1][4] : c, ps = i ? rows[i - 1][5] : sma;
+    const vi = FCOL[state.filt][0];
+    const [, o, h, l, c] = rows[i], sma = rows[i][vi] ?? null, pc = i ? rows[i - 1][4] : c, ps = i ? rows[i - 1][vi] ?? null : sma;
     const cl = c >= pc ? "up" : "down";
     $("l2").className = "l2 ohlc";
     $("l2").innerHTML = `<span>O <b class="${cl}">${fmt(o, d)}</b></span><span>H <b class="${cl}">${fmt(h, d)}</b></span>` +
@@ -652,18 +677,19 @@ function header(i) {
     const cl = s.chg >= 0 ? "up" : "down";
     $("l2").className = "l2";
     $("l2").innerHTML = `<span class="px ${cl}">${fmt(s.last, d)}</span><span class="${cl}">${sgn(s.chg, d)} (${pct(s.chgPct)})</span>`;
-    smaLine(s.sma, s.smaUp ? -Infinity : Infinity, s.distPct, d);
+    const F = fst(s);
+    smaLine(F.v, F.up ? -Infinity : Infinity, F.dist, d);
   }
-  const e = s.lastEvent;
+  const e = fst(s).ev;
   $("l4").innerHTML = e
     ? `<span>Dernier signal <b class="${e.type === "BUY" ? "up" : "down"}">${e.type === "BUY" ? "▲ Achat" : "▼ Vente"}</b> le ${fdate(e.date)}${e.provisional ? " (non confirmé)" : ""}</span>`
     : "";
 }
 function smaLine(sma, prevSma, dist, d) {
-  if (sma == null) { $("l3").innerHTML = "<span>SMA 200</span><span>–</span>"; return; }
+  if (sma == null) { $("l3").innerHTML = "<span>–</span>"; return; }
   const above = dist >= 0, rising = sma >= prevSma;
-  $("l3").innerHTML = `<span>SMA 200</span><span><b class="${rising ? "up" : "down"}">${fmt(sma, d)} ${rising ? "↗" : "↘"}</b></span>` +
-    `<span title="Écart du cours à la SMA"><b class="${above ? "up" : "down"}">${pct(dist)}</b></span>`;
+  $("l3").innerHTML = `<span><b class="${rising ? "up" : "down"}">${fmt(sma, d)} ${rising ? "↗" : "↘"}</b></span>` +
+    `<span title="Écart du cours au filtre"><b class="${above ? "up" : "down"}">${pct(dist)}</b></span>`;
 }
 async function openChart(file, keepRange) {
   const m = state.meta;
@@ -805,6 +831,7 @@ function route() {
     if (file !== state.cur || !rows.length) openChart(file);
   }
   if (view === "alerts") { refreshPush(); renderPicks(); renderHealth(); }
+  checkPushBanner();
   if (view === "journal" && window.renderJournal) window.renderJournal();
   markCurrentRow();
 }
@@ -816,6 +843,15 @@ $("symBtn").addEventListener("click", () => (location.hash = "liste"));
 document.querySelectorAll("[data-tf]").forEach((b) => b.addEventListener("click", () => { state.tf = b.dataset.tf; applyTf(); }));
 $("modeBtn").addEventListener("click", () => { state.candles = !state.candles; store.set("candles", state.candles); styleSeries(); });
 $("eyeBtn").addEventListener("click", () => { state.sma = !state.sma; store.set("sma", state.sma); styleSeries(); });
+/* Filter button: switches the chart line, fill, signals and header between the 200 SMA and the 60 EMA. */
+function setFilt(f) {
+  state.filt = f; store.set("filt", f);
+  $("filtLab").textContent = FLAB[f];
+  if (!state.sma) { state.sma = true; store.set("sma", true); }
+  if (rows.length) setSeriesData(false); else header(-1);
+}
+$("filtLab").textContent = FLAB[state.filt];
+$("filtBtn").addEventListener("click", () => setFilt(state.filt === "sma200" ? "ema60" : "sma200"));
 window.addEventListener("hashchange", route);
 wide.addEventListener("change", route);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => chart && rows.length && setSeriesData(false));
@@ -856,16 +892,23 @@ function renderHealth() {
     : `<li class="when">Aucune alerte envoyée pour l’instant.</li>`;
 }
 
-/* ---------- Alert symbols: build the config line to paste on GitHub ---------- */
-let picked = null;
+/* ---------- Alert symbols and filters: build the config line to paste on GitHub ---------- */
+let picked = null;   // Map: symbol -> "sma200" | "ema60" | "both"
+const FCHOICE = { sma200: "200 SMA", ema60: "60 EMA", both: "200 SMA + 60 EMA" };
+function activeFilters(m) {
+  if (m.alertFilters) return m.alertFilters;
+  const o = {}; (m.alertSymbols || [m.alertSymbol]).forEach((id) => (o[id] = "sma200")); return o;
+}
 function renderPicks() {
   const m = state.meta; if (!m) return;
-  const active = m.alertSymbols || [m.alertSymbol];
-  if (!picked) picked = new Set(active);
-  $("alertNow").innerHTML = "Alertes actives : <strong>" + active.map(esc).join(", ") + "</strong>";
-  const ids = layout.flatMap((s) => s.ids);
-  $("picks").innerHTML = ids.map((id) =>
-    `<label><input type="checkbox" value="${esc(id)}" ${picked.has(id) ? "checked" : ""}>${esc(id)}</label>`).join("");
+  const active = activeFilters(m), ids = Object.keys(active);
+  if (!picked) picked = new Map(Object.entries(active));
+  $("alertNow").innerHTML = "Alertes actives : " + (ids.length
+    ? ids.map((id) => `<strong>${esc(id)}</strong> (${esc(FCHOICE[active[id]] || active[id])})`).join(", ") : "aucune");
+  const has = (id, f) => { const v = picked.get(id); return v === f || v === "both"; };
+  $("picks").innerHTML = layout.flatMap((s) => s.ids).map((id) => `<div class="fpick"><span>${esc(id)}</span>` +
+    Object.keys(FCOL).map((f) => `<button data-id="${esc(id)}" data-pf="${f}" aria-pressed="${has(id, f)}">${FLAB[f]}</button>`).join("") +
+    `</div>`).join("");
   pickLine();
   if (m.repo && /^[\w.-]+\/[\w.-]+$/.test(m.repo)) {
     $("pickLink").href = `https://github.com/${m.repo}/edit/main/config/symbols.json`;
@@ -874,12 +917,15 @@ function renderPicks() {
 }
 function pickLine() {
   const ids = layout.flatMap((s) => s.ids).filter((id) => picked.has(id));
-  $("pickText").value = `"alert_symbols": ${JSON.stringify(ids).replace(/,/g, ", ")},`;
+  $("pickText").value = `"alert_symbols": {${ids.map((id) => `${JSON.stringify(id)}: ${JSON.stringify(picked.get(id))}`).join(", ")}},`;
 }
-$("picks").addEventListener("change", (e) => {
-  const c = e.target.closest("input"); if (!c) return;
-  c.checked ? picked.add(c.value) : picked.delete(c.value);
-  pickLine();
+$("picks").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pf]"); if (!b) return;
+  const id = b.dataset.id, v = picked.get(id);
+  const on = new Set(v === "both" ? Object.keys(FCOL) : v ? [v] : []);
+  on.has(b.dataset.pf) ? on.delete(b.dataset.pf) : on.add(b.dataset.pf);
+  if (!on.size) picked.delete(id); else picked.set(id, on.size > 1 ? "both" : [...on][0]);
+  renderPicks();
 });
 $("pickCopy").addEventListener("click", (e) => copy("pickText", e.currentTarget));
 
@@ -891,9 +937,35 @@ function b64ToBytes(b64) {
   const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
+/* Fingerprint of a subscription, same as device_id() in update.py (SHA-256 of the endpoint, 16 hex). */
+async function deviceId(sub) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+}
+function sameKey(sub, key) {
+  const k = sub.options && sub.options.applicationServerKey;
+  if (!k) return true;   // browser does not expose it: assume unchanged
+  const a = new Uint8Array(k), b = b64ToBytes(key);
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+/* Subscription of this phone compared with the devices registered in the GitHub secret. */
+async function pushState() {
+  const m = state.meta;
+  if (!pushSupported || !m || !m.pushKey) return { kind: "na" };
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = reg && await reg.pushManager.getSubscription();
+  if (Notification.permission === "denied") return { kind: "denied" };
+  if (!sub || Notification.permission !== "granted") return { kind: "off" };
+  if (!sameKey(sub, m.pushKey)) return { kind: "badkey", sub };
+  if (!Array.isArray(m.pushDevices)) return { kind: "on", sub };   // older data: no check possible
+  const id = await deviceId(sub), d = m.pushDevices.find((x) => x.id === id);
+  if (!d) return { kind: "unregistered", sub };
+  if (d.status === "expired") return { kind: "expired", sub };
+  return { kind: "ok", sub, dev: d };
+}
 async function refreshPush() {
   const st = $("pushStatus"), help = $("pushHelp"), btn = $("pushBtn");
-  btn.disabled = false;
+  btn.disabled = false; btn.hidden = false; btn.dataset.mode = "sub"; $("subBox").hidden = true;
   if (!pushSupported) {
     st.textContent = "Notifications non disponibles dans ce navigateur.";
     help.textContent = isIOS && !standalone
@@ -906,14 +978,30 @@ async function refreshPush() {
     help.textContent = "Génère la clé plus bas, ajoute-la sur GitHub, relance la mise à jour, puis reviens ici.";
     btn.disabled = true; return;
   }
-  const reg = await navigator.serviceWorker.getRegistration();
-  const sub = reg && await reg.pushManager.getSubscription();
-  if (sub && Notification.permission === "granted") {
+  const p = await pushState();
+  if (p.kind === "ok") {
+    st.textContent = "✓ Activées, et ce téléphone est bien enregistré sur GitHub.";
+    help.textContent = p.dev.status === "ok" ? `Dernier envoi réussi le ${fdatetime(p.dev.t)}.`
+      : p.dev.status === "fail" ? `Dernier envoi en échec le ${fdatetime(p.dev.t)} (erreur passagère du service de notification).`
+      : "Aucun envoi depuis l’enregistrement : lance une alerte de test pour vérifier.";
+    btn.textContent = "Afficher le code"; btn.dataset.mode = "show";
+  } else if (p.kind === "on") {
     st.textContent = "Activées sur ce téléphone.";
     help.textContent = "Si tu ne l’as pas encore fait, copie le code ci-dessous dans GitHub.";
-    btn.textContent = "Renouveler l’abonnement";
-    showSub(sub);
-  } else if (Notification.permission === "denied") {
+    btn.hidden = true; showSub(p.sub);
+  } else if (p.kind === "unregistered") {
+    st.textContent = "⚠ Ce téléphone n’est pas enregistré sur GitHub : il ne reçoit pas les alertes.";
+    help.textContent = (state.meta.pushDevices.length
+      ? "Le secret WEBPUSH_SUBSCRIPTION contient un autre abonnement (ancien, ou autre appareil). "
+      : "Le secret WEBPUSH_SUBSCRIPTION est vide. ") +
+      "Copie le code ci-dessous et colle-le dans ce secret (plusieurs appareils : [code1, code2]). La vérification se met à jour à la prochaine mise à jour des données.";
+    btn.hidden = true; showSub(p.sub);
+  } else if (p.kind === "expired" || p.kind === "badkey") {
+    st.textContent = p.kind === "expired" ? "⚠ Abonnement expiré : le service de notification l’a refusé."
+      : "⚠ Abonnement lié à une ancienne clé d’alerte.";
+    help.textContent = "Touche Réactiver, puis remplace le secret WEBPUSH_SUBSCRIPTION par le nouveau code.";
+    btn.textContent = "Réactiver les notifications"; btn.dataset.mode = "force";
+  } else if (p.kind === "denied") {
     st.textContent = "Notifications bloquées.";
     help.textContent = "Autorise les notifications pour ce site dans les réglages du navigateur, puis reviens ici.";
     btn.disabled = true;
@@ -928,23 +1016,47 @@ function showSub(sub) {
   $("subText").value = JSON.stringify(sub.toJSON());
 }
 $("pushBtn").addEventListener("click", async () => {
-  const btn = $("pushBtn"); btn.disabled = true;
+  const btn = $("pushBtn");
+  if (btn.dataset.mode === "show") {
+    const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+    if (sub) showSub(sub);
+    return;
+  }
+  btn.disabled = true;
   try {
     const perm = await Notification.requestPermission();
     if (perm !== "granted") { await refreshPush(); return; }
     const reg = await navigator.serviceWorker.register("sw.js");
     await navigator.serviceWorker.ready;
-    const old = await reg.pushManager.getSubscription();
-    if (old) await old.unsubscribe();
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(state.meta.pushKey) });
+    let sub = await reg.pushManager.getSubscription();
+    // Keep a working subscription: replacing it silently invalidates the code saved on GitHub.
+    // It is replaced only when it expired or was made with another alert key.
+    if (sub && (btn.dataset.mode === "force" || !sameKey(sub, state.meta.pushKey))) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(state.meta.pushKey) });
     showSub(sub);
+    btn.hidden = true;
     $("pushStatus").textContent = "Activées sur ce téléphone.";
-    $("pushHelp").textContent = "Dernière étape : copie le code ci-dessous dans GitHub.";
+    $("pushHelp").textContent = "Dernière étape : copie le code ci-dessous dans le secret GitHub WEBPUSH_SUBSCRIPTION (remplace l’ancien), puis lance une alerte de test.";
+    checkPushBanner();
   } catch (e) {
     $("pushStatus").textContent = "Activation impossible.";
     $("pushHelp").textContent = "Vérifie que la clé sur GitHub correspond à celle générée ici, puis réessaie.";
   } finally { btn.disabled = false; }
 });
+/* Red banner on every screen when this phone will not receive the alerts. */
+async function checkPushBanner() {
+  const b = $("pushBanner"), m = state.meta;
+  let msg = "";
+  try {
+    const p = await pushState();
+    if (["unregistered", "expired", "badkey"].includes(p.kind)) msg = "⚠ Notifications inactives sur ce téléphone : toucher pour réparer";
+    else if (p.kind !== "ok" && m && m.health && m.health.push && m.health.push.status === "fail")
+      msg = "⚠ Le dernier envoi push a échoué : toucher pour voir";
+  } catch (e) { /* no check possible */ }
+  b.textContent = msg;
+  b.hidden = !msg || location.hash === "#alertes";
+}
+$("pushBanner").addEventListener("click", () => { location.hash = "alertes"; });
 async function copy(id, btn) {
   const t = $(id); t.select();
   try { await navigator.clipboard.writeText(t.value); } catch (e) { document.execCommand("copy"); }
@@ -1002,6 +1114,8 @@ async function checkVersion() {
     checkVersion();
     await loadMeta(); if (!state.meta) return;
     state.data = {}; layout = getLayout();
+    checkPushBanner();
+    if (location.hash === "#alertes") refreshPush();
     if (!state.editing) renderList();
     if (state.cur) openChart(state.cur, true);
     const typing = document.activeElement && document.activeElement.closest("#v-journal input");
@@ -1015,6 +1129,6 @@ async function checkVersion() {
   checkVersion();
 })();
 </script>
-<script src="journal.js?v=2026-12-03.4"></script>
+<script src="journal.js?v=2026-12-11.1"></script>
 </body>
 </html>
