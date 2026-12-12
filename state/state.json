@@ -12,12 +12,12 @@
     "email": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-07T21:58:33+00:00"
+      "t": "2026-12-12T09:35:04+00:00"
     },
     "push": {
-      "detail": "Push: device 1 subscription expired",
-      "status": "fail",
-      "t": "2026-12-07T21:58:33+00:00"
+      "detail": "",
+      "status": "ok",
+      "t": "2026-12-12T09:35:04+00:00"
     }
   },
   "_heartbeat": "2026-12",
@@ -93,7 +93,20 @@
       "sym": "SPX",
       "t": "2026-12-07T21:58:33+00:00",
       "title": "SPX : signal VENTE"
+    },
+    {
+      "email": "ok",
+      "kind": "TEST",
+      "push": "ok",
+      "sym": "SPX,NDQ",
+      "t": "2026-12-12T09:35:04+00:00",
+      "title": "Test d'alerte"
     }
   ],
-  "_push_dev": {}
+  "_push_dev": {
+    "68735462708c4664": {
+      "status": "ok",
+      "t": "2026-12-12T09:35:04+00:00"
+    }
+  }
 }
