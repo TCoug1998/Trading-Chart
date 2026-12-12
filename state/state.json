@@ -3,10 +3,18 @@
     "last_event": "2026-11-10:SELL",
     "near": false
   },
+  "NDQ|ema60": {
+    "last_event": "2026-10-20:SELL",
+    "near": false
+  },
   "SPX": {
     "last_event": "2026-12-07:SELL",
     "near": false,
     "pre_alert": "2026-12-02"
+  },
+  "SPX|ema60": {
+    "last_event": "2026-11-02:SELL",
+    "near": false
   },
   "_health": {
     "email": {
