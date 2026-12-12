@@ -1,5 +1,5 @@
 {
-  "alert_symbols": ["SPX", "NDQ"],
+  "alert_symbols": ["NDQ": "both", "SPX": "both"],
   "pre_alert_minutes": 75,
   "proximity_pct": 2,
   "history_years": 20,
