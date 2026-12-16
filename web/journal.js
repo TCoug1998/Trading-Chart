@@ -334,7 +334,7 @@
     : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`);
   function renderMoves(R) {
     const list = [...R.list].reverse(), k = list.findIndex(isPast);
-    const row = (e) => `<li><div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}</span>` +
+    const row = (e) => `<li><div class="jmv"><span>${fdate(e.d)} · ${moveText(e).replace(/^(Achat|Vente)/, (w) => `<span class="${w === "Achat" ? "up" : "down"}">${w}</span>`)}</span>` +
       `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">${PENCIL}</button>` +
       `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></span></div></li>`;
     $("jMoves").innerHTML = list.map((e, i) =>
