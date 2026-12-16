@@ -291,11 +291,16 @@
       const btn = r.hi != null ? `<button class="jdel" data-hedit="${r.hi}" aria-label="Modifier ce cycle">${PENCIL}</button>`
         : `<button class="jdel" data-orders="${r.ids[0]}" aria-label="Modifier les ordres de ce cycle" aria-expanded="${OC === r.ids[0]}">${PENCIL}</button>`;
       const orders = r.ids && OC === r.ids[0] ? r.ids.map((id) => J.entries.find((x) => x.id === id)).map((e) =>
-        `<div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}</span><button class="jdel" data-edit="${e.id}" aria-label="Modifier cet ordre">${PENCIL}</button></div>`).join("") : "";
+        `<div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}${e.id === r.ids[0] || e.t === "sell" ? `<div class="when" data-tm="${e.id}"></div>` : ""}</span><button class="jdel" data-edit="${e.id}" aria-label="Modifier cet ordre">${PENCIL}</button></div>`).join("") : "";
       return `<li><div class="jmv"><span><b>${r.s}</b> IN ${fdate(r.in)} → ${r.out ? "OUT " + fdate(r.out) : "<em>en cours</em>"} <span class="${cls(r.pnl)}">${seur(r.pnl)} (${pct(r.pc)})</span>` +
-        `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "saisi à la main" : r.src}</div></span>${btn}</div>${orders}</li>`;
+        `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""}${r.src === "notes" ? " · saisi à la main" : ""}</div></span>${btn}</div>${orders}</li>`;
     }).join("");
     $("jCycles").innerHTML = h || `<li class="when">Aucun cycle pour l’instant.</li>`;
+    // Written straight into the elements of this rendering: a later one cannot receive these sentences.
+    for (const el of $("jCycles").querySelectorAll("[data-tm]")) {
+      const e = J.entries.find((x) => x.id === Number(el.dataset.tm));
+      timingText(e).then((t) => { el.textContent = t; });
+    }
   }
   $("jCycles").addEventListener("click", (e) => {
     const ed = e.target.closest("[data-hedit]");
@@ -327,23 +332,31 @@
 
   const moveText = (e) => (e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
     : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`);
-  async function renderMoves(R) {
-    const list = [...R.list].reverse();
-    if (!list.length) { $("jMoves").innerHTML = `<li class="when">Aucun mouvement.</li>`; return; }
-    $("jMoves").innerHTML = list.map((e) => {
-      const past = isPast(e) ? `<div class="when">Historique, déjà compté dans le point de départ</div>` : "";
-      return `<li><div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}${past}<div class="when" data-tm="${e.id}"></div></span>` +
-        `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">${PENCIL}</button>` +
-        `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></span></div></li>`;
-    }).join("");
-    for (const e of list) {
-      const tm = await tradeTiming(e); if (!tm) continue;
-      const el = document.querySelector(`[data-tm="${e.id}"]`); if (!el) continue;
-      if (tm.against) { el.innerHTML = `<span class="down">⚠ Contre le signal : dernier signal ${tm.sid} ${tm.sigType === "buy" ? "▲ achat" : "▼ vente"} le ${fdate(tm.sigDate)}</span>`; continue; }
-      if (tm.ref == null) { el.textContent = `Signal ${tm.sid} du ${fdate(tm.sigDate)}`; continue; }
-      el.innerHTML = `Signal ${tm.sid} du ${fdate(tm.sigDate)} · ${tm.delay === 0 ? "exécuté à la 1re séance possible" : `${tm.delay} séance${tm.delay > 1 ? "s" : ""} de retard`} · ` +
-        `réf. clôture ${fdate(tm.refDate)} ${fmt(tm.ref, 3)} · <span class="${cls(-tm.cost)}">${tm.cost > 0 ? "coût" : "gain"} du délai ${eur(Math.abs(tm.cost))}</span>`;
-    }
+  function renderMoves(R) {
+    const list = [...R.list].reverse(), k = list.findIndex(isPast);
+    const row = (e) => `<li><div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}</span>` +
+      `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">${PENCIL}</button>` +
+      `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></span></div></li>`;
+    $("jMoves").innerHTML = list.map((e, i) =>
+      (i === k ? `<li class="when">Historique jusqu’au ${fdate(J.start.date)}, déjà compté dans tes positions :</li>` : "") + row(e)).join("")
+      || `<li class="when">Aucun mouvement.</li>`;
+  }
+  /* Plain sentence on when a cycle was entered or left compared with its signal. Beyond 20 sessions
+     the price gap says nothing about the delay any more: no amount is given. */
+  async function timingText(e) {
+    const tm = await tradeTiming(e); if (!tm) return "";
+    const buy = e.t === "buy", did = buy ? "Acheté" : "Vendu", sig = `signal du ${fdate(tm.sigDate)}`;
+    if (tm.against) return `${did} sans signal ${buy ? "d’achat" : "de vente"}.`;
+    if (tm.ref == null) return "";
+    if (tm.delay === 0) return `${did} dès la première séance possible (${sig}).`;
+    if (tm.delay > 20) return `${did} bien après le ${sig}.`;
+    const gap = eur(Math.abs(tm.cost)), eff = buy ? (tm.cost > 0 ? "payés en plus" : "économisés") : (tm.cost > 0 ? "reçus en moins" : "reçus en plus");
+    return `${did} ${tm.delay} séance${tm.delay > 1 ? "s" : ""} trop tard (${sig}) : ${gap} ${eff}.`;
+  }
+  /* Foldable sections, remembered on this phone. */
+  for (const id of ["jCyclesBox", "jMovesBox"]) {
+    const box = $(id); box.open = !!store.get("jopen", {})[id];
+    box.addEventListener("toggle", () => store.set("jopen", { ...store.get("jopen", {}), [id]: box.open }));
   }
 
   /* ---------- Entry form ---------- */
