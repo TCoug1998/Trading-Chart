@@ -54,6 +54,7 @@ REPORT: list[str] = []
 LAST = {"push": "", "email": ""}       # last log line per channel, for the health report
 HISTORY: list[dict] = []               # alerts sent during this run
 HEALTH: dict = {}                      # latest status per channel
+MISSED: list[dict] = []                # alerts of this run that no phone received by push
 PUSH_DEV: dict = {}                    # push result per device fingerprint during this run
 NOW_UTC = datetime.now(timezone.utc)
 
@@ -383,8 +384,8 @@ def push_subscriptions(quiet: bool = False) -> list[dict] | None:
     return [s for s in subs if isinstance(s, dict) and s.get("endpoint")] if isinstance(subs, list) else None
 
 
-def send_push(title: str, body: str, url: str) -> tuple[bool, bool]:
-    """Return (sent_to_at_least_one, a_subscription_expired)."""
+def send_push(title: str, body: str, url: str, only: set[str] | None = None) -> tuple[bool, bool]:
+    """Return (sent_to_at_least_one, a_subscription_expired). "only" limits the devices, by fingerprint."""
     key = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
     raw = os.environ.get("WEBPUSH_SUBSCRIPTION", "").strip()
     if not (key and raw):
@@ -404,6 +405,8 @@ def send_push(title: str, body: str, url: str) -> tuple[bool, bool]:
     parts = urlsplit(url)
     claims_sub = f"https://{parts.netloc}" if parts.scheme == "https" and parts.netloc else "https://github.com"
     for i, sub in enumerate(subs, 1):
+        if only is not None and device_id(sub) not in only:
+            continue
         try:
             webpush(
                 subscription_info=sub,
@@ -458,7 +461,36 @@ def notify(title: str, body: str, url: str, sym: str = "", kind: str = "") -> bo
         else:
             HEALTH[ch] = {"status": "off", "t": stamp, "detail": ""}
     HISTORY.append({"t": stamp, "sym": sym, "kind": kind, "title": title, "push": push_st, "email": mail_st})
+    if push_st == "fail" and kind != "TEST":
+        MISSED.append({"t": stamp, "title": title})
     return pushed or mailed
+
+
+def welcome_devices(state: dict, url: str) -> None:
+    """Confirm a newly registered phone by push, and deliver the alerts its old subscription missed.
+    Without this, a phone registered again stays unverified until the next signal, and what was sent
+    while it was disconnected is only in the e-mails."""
+    subs = push_subscriptions(quiet=True) or []
+    devs, missed = state.get("_push_dev", {}), state.get("_missed", [])
+    ids = {device_id(x) for x in subs}
+    new = {i for i in ids if i not in devs}
+    # An expired subscription never comes back; a temporary failure is worth another try.
+    targets = {i for i in ids if devs.get(i, {}).get("status") != "expired"} if missed else new
+    if not targets or not os.environ.get("VAPID_PRIVATE_KEY", "").strip():
+        return
+    if missed:
+        title = "1 alerte manquée" if len(missed) == 1 else f"{len(missed)} alertes manquées"
+        body = "\n".join(f"{fmt_date(m['t'][:10])} : {m['title']}" for m in missed)
+    elif os.environ.get("TEST_ALERT", "").lower() == "true":
+        return      # the test alert itself confirms the phone
+    else:
+        title, body = "Notifications actives", "Ce téléphone est bien enregistré et recevra les alertes."
+    LAST["push"] = ""
+    sent, _ = send_push(title, body, url, targets)
+    HEALTH["push"] = {"status": "ok" if sent else "fail", "t": NOW_UTC.isoformat(timespec="seconds"),
+                      "detail": "" if sent else LAST["push"][:160]}
+    if sent:
+        state["_missed"] = []
 
 
 def describe(s: dict, f: str = "sma200") -> str:
@@ -634,7 +666,9 @@ def main() -> int:
             summary[sym["id"]] = summarize(built, sec["title"], stale)
 
     amap = alert_map(cfg)
+    welcome_devices(state, url)
     process_alerts(summary, data, amap, cfg, state, now_utc, url)
+    state["_missed"] = (state.get("_missed", []) + MISSED)[-10:]
 
     # Push devices registered on GitHub, by fingerprint, with their last known delivery status.
     devs = state.get("_push_dev", {})

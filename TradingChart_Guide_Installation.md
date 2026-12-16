@@ -60,10 +60,10 @@ Plusieurs appareils : mets les codes entre crochets, séparés par une virgule :
 
 ## Fonctionnement
 
-* Mise à jour toutes les heures en semaine, toutes les 6 heures le week-end. Les cours viennent de Yahoo Finance, en différé.
-* Signal confirmé : envoyé à la première mise à jour après la clôture du marché concerné, vers 22:20 heure de Paris pour les États-Unis, vers 18:20 pour Paris. Les tâches planifiées de GitHub peuvent avoir jusqu'à 30 minutes de retard.
+* Mise à jour prévue deux fois par heure en semaine (six fois par heure autour des clôtures), toutes les 6 heures le week-end. Les cours viennent de Yahoo Finance, en différé.
+* Signal confirmé : envoyé à la première mise à jour après la clôture du marché concerné, vers 22:20 heure de Paris pour les États-Unis, vers 18:20 pour Paris. GitHub saute une partie des tâches planifiées quand il est chargé : le retard peut atteindre plusieurs heures.
 * Proximité : une alerte quand un symbole choisi clôture à moins de 2 % de son filtre (200 SMA ou 60 EMA), une seule fois par approche. Seuil réglable avec `"proximity_pct"` dans `config/symbols.json`.
-* Surveillance : si les cours d'un symbole choisi ne peuvent plus être récupérés, tu es prévenu une fois par jour. Si le push ou l'e-mail échoue, l'autre canal te prévient. L'onglet Alertes affiche l'état de chaque canal et l'historique des 20 dernières alertes.
+* Surveillance : si les cours d'un symbole choisi ne peuvent plus être récupérés, tu es prévenu une fois par jour. Si le push ou l'e-mail échoue, l'autre canal te prévient, et l'alerte manquée en push est renvoyée dès que le téléphone est de nouveau enregistré. Sur Android, toutes les apps installées depuis `<compte>.github.io` partagent la même autorisation : si l'une d'elles a ses notifications désactivées, l'ouvrir coupe les alertes de celle-ci. L'onglet Alertes affiche l'état de chaque canal et l'historique des 20 dernières alertes.
 * Pré-alerte : envoyée une fois dans la dernière heure de séance si le signal se formerait à la clôture au cours actuel. Ce n'est pas une confirmation.
 * Rattrapage : si des mises à jour ont échoué, un signal des 10 dernières séances non encore notifié est envoyé au retour.
 

@@ -69,6 +69,27 @@
   }
 
   /* ---------- Engine ---------- */
+  /* The starting point is the situation at the end of its day: what happened up to then is history. */
+  const isPast = (e) => !!J.start.date && e.d <= J.start.date;
+  /* Closed IN → OUT cycles of the past movements. A sale larger than the known purchases means that
+     some orders are missing: no cycle is built from it. */
+  function pastCycles(list, cycles) {
+    for (const s of LEV) {
+      let q = 0, c = null;
+      for (const e of list) {
+        if (e.s !== s || e.t === "dep") continue;
+        if (e.t === "buy") {
+          if (!c) c = { s, in: e.d, invested: 0, fees: 0, proceeds: 0, ids: [] };
+          q += e.q; c.invested += e.q * e.p + (e.f || 0);
+        } else {
+          if (!c || e.q > q + 1e-9) { q = 0; c = null; continue; }
+          q -= e.q; c.proceeds += e.q * e.p - (e.f || 0);
+        }
+        c.fees += e.f || 0; c.ids.push(e.id);
+        if (q < 1e-9) { cycles.push({ ...c, out: e.d, pnl: c.proceeds - c.invested }); q = 0; c = null; }
+      }
+    }
+  }
   function compute() {
     const st = J.start;
     const pots = {};
@@ -79,7 +100,9 @@
       pos[s] = { qty: q, cost: q * (o.pru || 0), realized: 0, fees: 0, known: o.qty != null && (q === 0 || o.pru != null), open: null };
     }
     const list = [...J.entries].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.id - b.id));
+    pastCycles(list.filter(isPast), cycles);
     for (const e of list) {
+      if (isPast(e)) continue;   // already included in the positions and cash of the starting point
       if (e.t === "dep") {
         const p = pots[e.pot];
         p.paid = (p.paid || 0) + e.a; p.cash += e.a; continue;
@@ -87,15 +110,15 @@
       const P = pos[e.s], pot = pots[POT_OF[e.s]];
       if (e.t === "buy") {
         const c = e.q * e.p + (e.f || 0);
-        if (P.qty === 0 && LEV.includes(e.s)) P.open = { s: e.s, in: e.d, invested: 0, fees: 0, proceeds: 0 };
+        if (P.qty === 0 && LEV.includes(e.s)) P.open = { s: e.s, in: e.d, invested: 0, fees: 0, proceeds: 0, ids: [] };
         P.qty += e.q; P.cost += c; P.fees += e.f || 0; pot.cash -= c;
-        if (P.open) { P.open.invested += c; P.open.fees += e.f || 0; }
+        if (P.open) { P.open.invested += c; P.open.fees += e.f || 0; P.open.ids.push(e.id); }
         if (pot.cash < -0.005) errors.push(`${fdate(e.d)} : achat ${e.s} supérieur au cash ${POT_NAME[POT_OF[e.s]]} disponible (${eur(pot.cash)}).`);
       } else if (e.t === "sell") {
         if (e.q > P.qty + 1e-9) { errors.push(`${fdate(e.d)} : vente de ${e.q} ${e.s} alors que tu n'en détiens que ${P.qty}. Mouvement ignoré.`); continue; }
         const pru = P.qty ? P.cost / P.qty : 0, basis = pru * e.q, proceeds = e.q * e.p - (e.f || 0);
         P.realized += proceeds - basis; P.cost -= basis; P.qty -= e.q; P.fees += e.f || 0; pot.cash += proceeds;
-        if (P.open) { P.open.proceeds += proceeds; P.open.fees += e.f || 0; }
+        if (P.open) { P.open.proceeds += proceeds; P.open.fees += e.f || 0; P.open.ids.push(e.id); }
         if (P.qty < 1e-9) {
           P.qty = 0; P.cost = 0;
           if (P.open) { const c = P.open; cycles.push({ ...c, out: e.d, pnl: c.proceeds - c.invested, paid: pot.paid, outv: pot.cash }); P.open = null; }
@@ -237,6 +260,7 @@
     $("jPos").innerHTML = h;
   }
 
+  let OC = null;   // cycle issu des mouvements dont les ordres sont affichés : id du premier ordre
   let HE = null;   // cycle historique en cours d'édition : index dans J.hist, "new" ou null
   function cycleEditor(c) {
     const v = (x) => esc(x ?? "");
@@ -255,24 +279,31 @@
   function renderCycles(R) {
     const rows = [];
     J.hist.forEach((c, i) => rows.push({ hi: i, s: c.s, in: c.in, out: c.out, a: c.paid, b: c.outv, pnl: c.outv - c.paid, pc: (c.outv / c.paid - 1) * 100, fees: c.fees, src: "notes" }));
-    for (const c of R.cycles) rows.push({ s: c.s, in: c.in, out: c.out, a: c.invested, b: c.proceeds, pnl: c.pnl, pc: c.pnl / c.invested * 100, fees: c.fees, src: "journal" });
+    for (const c of R.cycles) rows.push({ s: c.s, in: c.in, out: c.out, a: c.invested, b: c.proceeds, pnl: c.pnl, pc: c.pnl / c.invested * 100, fees: c.fees, src: "journal", ids: c.ids });
     for (const s of LEV) {
       const P = R.pos[s];
-      if (P.open && P.qty) rows.push({ s, in: P.open.in, out: null, a: P.open.invested - P.open.proceeds, b: P.value, pnl: P.value - (P.open.invested - P.open.proceeds), pc: (P.value / (P.open.invested - P.open.proceeds) - 1) * 100, fees: P.open.fees, src: "en cours" });
+      if (P.open && P.qty) rows.push({ s, in: P.open.in, out: null, a: P.open.invested - P.open.proceeds, b: P.value, pnl: P.value - (P.open.invested - P.open.proceeds), pc: (P.value / (P.open.invested - P.open.proceeds) - 1) * 100, fees: P.open.fees, src: "en cours", ids: P.open.ids });
     }
     rows.sort((x, y) => (x.in < y.in ? 1 : -1));
     let h = HE === "new" ? cycleEditor({ s: "CL2" }) : "";
     h += rows.map((r) => {
       if (r.hi != null && r.hi === HE) return cycleEditor(J.hist[r.hi]);
-      const btn = r.hi != null ? `<button class="jdel" data-hedit="${r.hi}" aria-label="Modifier ce cycle">${PENCIL}</button>` : "";
+      const btn = r.hi != null ? `<button class="jdel" data-hedit="${r.hi}" aria-label="Modifier ce cycle">${PENCIL}</button>`
+        : `<button class="jdel" data-orders="${r.ids[0]}" aria-label="Modifier les ordres de ce cycle" aria-expanded="${OC === r.ids[0]}">${PENCIL}</button>`;
+      const orders = r.ids && OC === r.ids[0] ? r.ids.map((id) => J.entries.find((x) => x.id === id)).map((e) =>
+        `<div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}</span><button class="jdel" data-edit="${e.id}" aria-label="Modifier cet ordre">${PENCIL}</button></div>`).join("") : "";
       return `<li><div class="jmv"><span><b>${r.s}</b> IN ${fdate(r.in)} → ${r.out ? "OUT " + fdate(r.out) : "<em>en cours</em>"} <span class="${cls(r.pnl)}">${seur(r.pnl)} (${pct(r.pc)})</span>` +
-        `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "saisi à la main" : r.src + " (modifiable via Mouvements)"}</div></span>${btn}</div></li>`;
+        `<div class="when">${r.src === "notes" ? "Versé dans la cagnotte" : r.out ? "Investi" : "Investi net"} ${eur(r.a)} → ${r.out ? "sortie" : "valeur"} ${eur(r.b)}${r.fees ? `, frais ${eur(r.fees)}` : ""} · ${r.src === "notes" ? "saisi à la main" : r.src}</div></span>${btn}</div>${orders}</li>`;
     }).join("");
     $("jCycles").innerHTML = h || `<li class="when">Aucun cycle pour l’instant.</li>`;
   }
   $("jCycles").addEventListener("click", (e) => {
     const ed = e.target.closest("[data-hedit]");
     if (ed) { HE = Number(ed.dataset.hedit); render(); return; }
+    const od = e.target.closest("[data-orders]");
+    if (od) { const id = Number(od.dataset.orders); OC = OC === id ? null : id; render(); return; }
+    const mv = e.target.closest("[data-edit]");
+    if (mv) { startEdit(Number(mv.dataset.edit)); return; }
     const hs = e.target.closest("[data-hs]");
     if (hs) { document.querySelectorAll("#jHE [data-hs]").forEach((b) => b.setAttribute("aria-pressed", b === hs)); return; }
     const act = e.target.closest("[data-hact]"); if (!act) return;
@@ -294,13 +325,14 @@
   });
   $("jAddCycle").addEventListener("click", () => { HE = "new"; render(); $("jCycles").scrollIntoView({ block: "start", behavior: "smooth" }); });
 
+  const moveText = (e) => (e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
+    : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`);
   async function renderMoves(R) {
     const list = [...R.list].reverse();
     if (!list.length) { $("jMoves").innerHTML = `<li class="when">Aucun mouvement.</li>`; return; }
     $("jMoves").innerHTML = list.map((e) => {
-      const txt = e.t === "dep" ? `Versement ${POT_NAME[e.pot]} <b>${eur(e.a)}</b>`
-        : `${e.t === "buy" ? "Achat" : "Vente"} <b>${fmt(e.q, qdp(e.s))} ${esc(lab(e.s))}</b> @ ${fmt(e.p, 3)}${e.f ? `, frais ${eur(e.f)}` : ""} = ${eur(e.q * e.p + (e.t === "buy" ? 1 : -1) * (e.f || 0))}`;
-      return `<li><div class="jmv"><span>${fdate(e.d)} · ${txt}<div class="when" data-tm="${e.id}"></div></span>` +
+      const past = isPast(e) ? `<div class="when">Historique, déjà compté dans le point de départ</div>` : "";
+      return `<li><div class="jmv"><span>${fdate(e.d)} · ${moveText(e)}${past}<div class="when" data-tm="${e.id}"></div></span>` +
         `<span class="jbtns"><button class="jdel" data-edit="${e.id}" aria-label="Modifier ce mouvement">${PENCIL}</button>` +
         `<button class="jdel" data-del="${e.id}" aria-label="Supprimer ce mouvement">×</button></span></div></li>`;
     }).join("");
@@ -368,6 +400,14 @@
     const keep = J.entries; J.entries = keep.filter((x) => x.id !== id);
     try { return compute(); } finally { J.entries = keep; }
   }
+  /* A sale is checked against the shares held on its own date, not today's: past orders can be entered
+     in any order. Returns the new inconsistency caused by this movement, or "". */
+  function oversold(ne) {
+    const count = (R) => R.errors.filter((x) => x.includes(" : vente de "));
+    const before = count(computeWithout(F.edit)), keep = J.entries;
+    J.entries = keep.filter((x) => x.id !== ne.id).concat(ne);
+    try { return count(compute()).find((x) => !before.includes(x)) || ""; } finally { J.entries = keep; }
+  }
   function addEntry() {
     const d = $("jDate").value || today(), msg = $("jMsg");
     const id = F.edit || J.entries.reduce((a, e) => Math.max(a, e.id), 0) + 1;
@@ -382,20 +422,21 @@
       if (!(q > 0) || (!FRAC.has(F.s) && !Number.isInteger(q))) { msg.textContent = "Nombre de parts manquant ou non entier."; return; }
       if (!(p > 0)) { msg.textContent = "Prix manquant."; return; }
       if (!(f >= 0)) { msg.textContent = "Frais invalides."; return; }
-      const held = computeWithout(F.edit).pos[F.s].qty;
-      if (F.t === "sell" && q > held + 1e-9) { msg.textContent = `Tu ne détiens que ${fmt(held, qdp(F.s))} ${lab(F.s)}.`; return; }
       ne = { id, d, t: F.t, s: F.s, q, p, f: Math.round(f * 100) / 100 };
+      const bad = oversold(ne);
+      if (bad) { msg.textContent = bad; return; }
     }
     const wasEdit = !!F.edit;
     J.entries = J.entries.filter((x) => x.id !== id); J.entries.push(ne);
     save();
-    msg.textContent = wasEdit ? "Mouvement modifié." : "Enregistré."; setTimeout(() => (msg.textContent = ""), 2000);
+    const done = wasEdit ? "Mouvement modifié." : "Enregistré.";
+    msg.textContent = done; setTimeout(() => { if (msg.textContent === done) msg.textContent = ""; }, 2000);
     endEdit(); render();
   }
 
   /* ---------- Settings, backup, deletion ---------- */
   const SET = [
-    ["start.date", "Date du point de départ", "date"],
+    ["start.date", "Date du point de départ (situation en fin de journée)", "date"],
     ["start.pos.PE500.qty", "PE500 : parts détenues au départ"],
     ["start.pos.PE500.pru", "PE500 : PRU au départ (€)"],
     ["start.dca.paid", "DCA : total versé au départ (€)"],
@@ -459,12 +500,13 @@
   $("jType").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; F.t = b.dataset.t; renderForm(); });
   $("jSyms").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.s) { F.s = b.dataset.s; F.pxEdited = false; }
+    if (b.dataset.s && b.dataset.s !== F.s) { F.s = b.dataset.s; F.pxEdited = false; }
     if (b.dataset.pot) { F.pot = b.dataset.pot; $("jAmt").value = J.cfg.monthly[F.pot] || ""; }
     renderForm();
   });
-  $("jDate").addEventListener("change", () => { F.pxEdited = false; F.t === "dep" ? formPreview() : fillPrice(); });
-  $("jPx").addEventListener("input", () => { F.pxEdited = true; formPreview(); });
+  // The close of the day is only a suggestion: a price typed by hand is never replaced.
+  $("jDate").addEventListener("change", () => (F.t === "dep" ? formPreview() : fillPrice()));
+  $("jPx").addEventListener("input", () => { F.pxEdited = $("jPx").value.trim() !== ""; formPreview(); });
   for (const id of ["jQty", "jFee", "jAmt"]) $(id).addEventListener("input", formPreview);
   $("jAdd").addEventListener("click", addEntry);
   $("jCancel").addEventListener("click", endEdit);

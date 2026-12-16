@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-12-11.1">
+<meta name="app-version" content="2026-12-16.1">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12161f" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -331,7 +331,7 @@ details.card summary { cursor: pointer; font-size: 17px; font-weight: 600; }
       </div>
       <div class="card">
         <h2>Quand les alertes partent</h2>
-        <p><strong>Signal confirmé</strong> : à la première mise à jour après la clôture du marché concerné : vers 22:20 heure de Paris pour les indices et ETF américains, vers 18:20 pour Paris. Parfois jusqu’à 30 min plus tard selon la charge de GitHub. Par push et par e-mail.</p>
+        <p><strong>Signal confirmé</strong> : à la première mise à jour après la clôture du marché concerné : vers 22:20 heure de Paris pour les indices et ETF américains, vers 18:20 pour Paris. Parfois nettement plus tard selon la charge de GitHub. Par push et par e-mail. Si le push échoue, l’alerte est renvoyée dès que le téléphone est de nouveau enregistré.</p>
         <p><strong>Proximité</strong> : quand un symbole choisi clôture à moins de <span id="proxPct">2</span> % de son filtre (200 SMA ou 60 EMA), une seule fois par approche.</p>
         <p><strong>Surveillance</strong> : si les cours d’un symbole choisi ne peuvent plus être récupérés, ou si un canal d’envoi échoue, tu es prévenu par l’autre canal.</p>
         <p><strong>Pré-alerte</strong> : dans la dernière heure de séance, si le signal se formerait à la clôture au cours actuel. Elle n’est pas une confirmation.</p>
@@ -994,7 +994,8 @@ async function refreshPush() {
     help.textContent = (state.meta.pushDevices.length
       ? "Le secret WEBPUSH_SUBSCRIPTION contient un autre abonnement (ancien, ou autre appareil). "
       : "Le secret WEBPUSH_SUBSCRIPTION est vide. ") +
-      "Copie le code ci-dessous et colle-le dans ce secret (plusieurs appareils : [code1, code2]). La vérification se met à jour à la prochaine mise à jour des données.";
+      "Copie le code ci-dessous et colle-le dans ce secret (plusieurs appareils : [code1, code2]). Une notification de confirmation arrive à la prochaine mise à jour des données. " +
+      `Si cela se répète : Android coupe les notifications de ${location.host} quand une autre app installée depuis cette adresse (Heat Tracker) n’a pas les siennes autorisées. Autorise-les dans les réglages Android de cette app.`;
     btn.hidden = true; showSub(p.sub);
   } else if (p.kind === "expired" || p.kind === "badkey") {
     st.textContent = p.kind === "expired" ? "⚠ Abonnement expiré : le service de notification l’a refusé."
@@ -1129,6 +1130,6 @@ async function checkVersion() {
   checkVersion();
 })();
 </script>
-<script src="journal.js?v=2026-12-11.1"></script>
+<script src="journal.js?v=2026-12-16.1"></script>
 </body>
 </html>

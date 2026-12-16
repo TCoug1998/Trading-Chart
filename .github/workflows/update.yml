@@ -2,8 +2,10 @@ name: Mise à jour des données
 
 on:
   schedule:
-    - cron: "17 * * * 1-5"      # every hour on weekdays (UTC)
-    - cron: "47 * * * 1-5"      # second slot: GitHub skips scheduled runs under load, two per hour keeps the gap short
+    # GitHub skips many scheduled runs under load (2 to 4 runs a day in December 2026 for 48 slots):
+    # more slots while Paris and the US close, so that at least one lands before and after each close.
+    - cron: "17,47 0-13,23 * * 1-5"                 # weekdays outside the closing hours (UTC)
+    - cron: "7,17,27,37,47,57 14-22 * * 1-5"        # Paris close 15:30/16:30, US close 20:00/21:00 UTC
     - cron: "17 */6 * * 0,6"    # every 6 hours at weekends (crypto)
   workflow_dispatch:
     inputs:
