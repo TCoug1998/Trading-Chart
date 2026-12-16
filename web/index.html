@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026-12-16.1">
+<meta name="app-version" content="2026-12-16.2">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12161f" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -187,7 +187,7 @@ header.bar small { color: var(--muted); font-size: 12px; display: block; }
 .fpick button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 8px; padding: 5px 9px; cursor: pointer; }
 .fpick button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--panel); font-weight: 600; }
 #pushBanner { position: fixed; left: 12px; right: 12px; top: calc(8px + env(safe-area-inset-top)); z-index: 50; border: 0; border-radius: 12px; padding: 11px 14px; font: inherit; font-weight: 600; background: var(--down); color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.35); cursor: pointer; text-align: left; }
-#pushBanner[hidden] { display: none; }
+[hidden] { display: none !important; }   /* wins over the display set by .primary, .secondary... */
 .picks label {
   display: flex; align-items: center; gap: 7px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 9px;
   font-size: 14px; font-weight: 600; cursor: pointer; background: var(--bg);
@@ -990,11 +990,12 @@ async function refreshPush() {
     help.textContent = "Si tu ne l’as pas encore fait, copie le code ci-dessous dans GitHub.";
     btn.hidden = true; showSub(p.sub);
   } else if (p.kind === "unregistered") {
-    st.textContent = "⚠ Ce téléphone n’est pas enregistré sur GitHub : il ne reçoit pas les alertes.";
-    help.textContent = (state.meta.pushDevices.length
-      ? "Le secret WEBPUSH_SUBSCRIPTION contient un autre abonnement (ancien, ou autre appareil). "
-      : "Le secret WEBPUSH_SUBSCRIPTION est vide. ") +
-      "Copie le code ci-dessous et colle-le dans ce secret (plusieurs appareils : [code1, code2]). Une notification de confirmation arrive à la prochaine mise à jour des données. " +
+    st.textContent = "⚠ Ce téléphone n’est pas encore confirmé sur GitHub.";
+    // The secret itself cannot be read from here: only its state at the last data update is known.
+    help.textContent = `À la dernière mise à jour (${fdatetime(state.meta.generated)}), le secret WEBPUSH_SUBSCRIPTION ` +
+      (state.meta.pushDevices.length ? "contenait un autre abonnement. " : "était vide. ") +
+      "Si tu as collé le code depuis, il n’est pas encore lu : sur GitHub, lance Actions, Mise à jour des données, Run workflow. Une notification de confirmation arrive en quelques minutes. " +
+      "Sinon, copie le code ci-dessous et colle-le dans ce secret (plusieurs appareils : [code1, code2]). " +
       `Si cela se répète : Android coupe les notifications de ${location.host} quand une autre app installée depuis cette adresse (Heat Tracker) n’a pas les siennes autorisées. Autorise-les dans les réglages Android de cette app.`;
     btn.hidden = true; showSub(p.sub);
   } else if (p.kind === "expired" || p.kind === "badkey") {
@@ -1130,6 +1131,6 @@ async function checkVersion() {
   checkVersion();
 })();
 </script>
-<script src="journal.js?v=2026-12-16.1"></script>
+<script src="journal.js?v=2026-12-16.2"></script>
 </body>
 </html>
