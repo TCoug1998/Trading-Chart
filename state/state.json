@@ -5,7 +5,7 @@
   },
   "NDQ|ema60": {
     "last_event": "2026-10-20:SELL",
-    "near": false
+    "near": true
   },
   "SPX": {
     "last_event": "2026-12-07:SELL",
@@ -20,12 +20,12 @@
     "email": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-12T09:35:04+00:00"
+      "t": "2026-12-17T22:45:00+00:00"
     },
     "push": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-16T15:29:53+00:00"
+      "t": "2026-12-17T22:45:00+00:00"
     }
   },
   "_heartbeat": "2026-12",
@@ -109,13 +109,21 @@
       "sym": "SPX,NDQ",
       "t": "2026-12-12T09:35:04+00:00",
       "title": "Test d'alerte"
+    },
+    {
+      "email": "ok",
+      "kind": "NEAR|ema60",
+      "push": "ok",
+      "sym": "NDQ",
+      "t": "2026-12-17T22:45:00+00:00",
+      "title": "NDQ : proche de la 60 EMA"
     }
   ],
   "_missed": [],
   "_push_dev": {
     "5eafe2b6e9a0064f": {
       "status": "ok",
-      "t": "2026-12-16T15:29:53+00:00"
+      "t": "2026-12-17T22:45:00+00:00"
     }
   }
 }
