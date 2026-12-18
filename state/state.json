@@ -1,7 +1,7 @@
 {
   "NDQ": {
     "last_event": "2026-11-10:SELL",
-    "near": false
+    "near": true
   },
   "NDQ|ema60": {
     "last_event": "2026-10-20:SELL",
@@ -9,23 +9,23 @@
   },
   "SPX": {
     "last_event": "2026-12-07:SELL",
-    "near": false,
+    "near": true,
     "pre_alert": "2026-12-02"
   },
   "SPX|ema60": {
     "last_event": "2026-11-02:SELL",
-    "near": false
+    "near": true
   },
   "_health": {
     "email": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-17T22:45:00+00:00"
+      "t": "2026-12-18T22:33:11+00:00"
     },
     "push": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-17T22:45:00+00:00"
+      "t": "2026-12-18T22:33:11+00:00"
     }
   },
   "_heartbeat": "2026-12",
@@ -117,13 +117,37 @@
       "sym": "NDQ",
       "t": "2026-12-17T22:45:00+00:00",
       "title": "NDQ : proche de la 60 EMA"
+    },
+    {
+      "email": "ok",
+      "kind": "NEAR|sma200",
+      "push": "ok",
+      "sym": "SPX",
+      "t": "2026-12-18T22:33:11+00:00",
+      "title": "SPX : proche de la 200 SMA"
+    },
+    {
+      "email": "ok",
+      "kind": "NEAR|ema60",
+      "push": "ok",
+      "sym": "SPX",
+      "t": "2026-12-18T22:33:11+00:00",
+      "title": "SPX : proche de la 60 EMA"
+    },
+    {
+      "email": "ok",
+      "kind": "NEAR|sma200",
+      "push": "ok",
+      "sym": "NDQ",
+      "t": "2026-12-18T22:33:11+00:00",
+      "title": "NDQ : proche de la 200 SMA"
     }
   ],
   "_missed": [],
   "_push_dev": {
     "5eafe2b6e9a0064f": {
       "status": "ok",
-      "t": "2026-12-17T22:45:00+00:00"
+      "t": "2026-12-18T22:33:11+00:00"
     }
   }
 }
