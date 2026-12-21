@@ -4,7 +4,7 @@
     "near": true
   },
   "NDQ|ema60": {
-    "last_event": "2026-10-20:SELL",
+    "last_event": "2026-12-21:BUY",
     "near": true
   },
   "SPX": {
@@ -20,12 +20,12 @@
     "email": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-18T22:33:11+00:00"
+      "t": "2026-12-21T21:51:03+00:00"
     },
     "push": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-18T22:33:11+00:00"
+      "t": "2026-12-21T21:51:03+00:00"
     }
   },
   "_heartbeat": "2026-12",
@@ -141,13 +141,21 @@
       "sym": "NDQ",
       "t": "2026-12-18T22:33:11+00:00",
       "title": "NDQ : proche de la 200 SMA"
+    },
+    {
+      "email": "ok",
+      "kind": "BUY|ema60",
+      "push": "ok",
+      "sym": "NDQ",
+      "t": "2026-12-21T21:51:03+00:00",
+      "title": "NDQ : signal ACHAT (60 EMA)"
     }
   ],
   "_missed": [],
   "_push_dev": {
     "5eafe2b6e9a0064f": {
       "status": "ok",
-      "t": "2026-12-18T22:33:11+00:00"
+      "t": "2026-12-21T21:51:03+00:00"
     }
   }
 }
