@@ -5,7 +5,8 @@
   },
   "NDQ|ema60": {
     "last_event": "2026-12-21:BUY",
-    "near": true
+    "near": true,
+    "pre_alert": "2026-12-30"
   },
   "SPX": {
     "last_event": "2026-12-07:SELL",
@@ -20,12 +21,12 @@
     "email": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-23T10:55:05+00:00"
+      "t": "2026-12-30T20:41:15+00:00"
     },
     "push": {
-      "detail": "",
-      "status": "ok",
-      "t": "2026-12-23T10:55:05+00:00"
+      "detail": "Push: device 1 subscription expired",
+      "status": "fail",
+      "t": "2026-12-30T20:41:15+00:00"
     }
   },
   "_heartbeat": "2026-12",
@@ -157,13 +158,26 @@
       "sym": "NDQ",
       "t": "2026-12-23T10:55:05+00:00",
       "title": "NDQ : proche de la 200 SMA"
+    },
+    {
+      "email": "ok",
+      "kind": "PRE|ema60",
+      "push": "fail",
+      "sym": "NDQ",
+      "t": "2026-12-30T20:41:15+00:00",
+      "title": "NDQ : pr\u00e9-alerte VENTE (60 EMA)"
     }
   ],
-  "_missed": [],
+  "_missed": [
+    {
+      "t": "2026-12-30T20:41:15+00:00",
+      "title": "NDQ : pr\u00e9-alerte VENTE (60 EMA)"
+    }
+  ],
   "_push_dev": {
     "5eafe2b6e9a0064f": {
-      "status": "ok",
-      "t": "2026-12-23T10:55:05+00:00"
+      "status": "expired",
+      "t": "2026-12-30T20:41:15+00:00"
     }
   }
 }
