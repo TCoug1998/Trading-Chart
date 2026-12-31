@@ -1,10 +1,10 @@
 {
   "NDQ": {
     "last_event": "2026-11-10:SELL",
-    "near": true
+    "near": false
   },
   "NDQ|ema60": {
-    "last_event": "2026-12-21:BUY",
+    "last_event": "2026-12-30:SELL",
     "near": true,
     "pre_alert": "2026-12-30"
   },
@@ -21,12 +21,12 @@
     "email": {
       "detail": "",
       "status": "ok",
-      "t": "2026-12-30T20:41:15+00:00"
+      "t": "2026-12-31T01:21:18+00:00"
     },
     "push": {
       "detail": "Push: device 1 subscription expired",
       "status": "fail",
-      "t": "2026-12-30T20:41:15+00:00"
+      "t": "2026-12-31T01:21:18+00:00"
     }
   },
   "_heartbeat": "2026-12",
@@ -166,18 +166,30 @@
       "sym": "NDQ",
       "t": "2026-12-30T20:41:15+00:00",
       "title": "NDQ : pr\u00e9-alerte VENTE (60 EMA)"
+    },
+    {
+      "email": "ok",
+      "kind": "SELL|ema60",
+      "push": "fail",
+      "sym": "NDQ",
+      "t": "2026-12-31T01:21:18+00:00",
+      "title": "NDQ : signal VENTE (60 EMA)"
     }
   ],
   "_missed": [
     {
       "t": "2026-12-30T20:41:15+00:00",
       "title": "NDQ : pr\u00e9-alerte VENTE (60 EMA)"
+    },
+    {
+      "t": "2026-12-31T01:21:18+00:00",
+      "title": "NDQ : signal VENTE (60 EMA)"
     }
   ],
   "_push_dev": {
     "5eafe2b6e9a0064f": {
       "status": "expired",
-      "t": "2026-12-30T20:41:15+00:00"
+      "t": "2026-12-31T01:21:18+00:00"
     }
   }
 }
